@@ -21,10 +21,10 @@ import { productSearchBlob } from '../lib/search'
 import { ProductSpecFields } from '../components/ProductSpecFields'
 import { BrandModelFields } from '../components/BrandModelFields'
 import {
-  NETWORK_OPTIONS,
   RAM_OPTIONS,
   ROM_OPTIONS,
   emptySpecs,
+  enterMovesNext,
   specPayload,
   specSummary,
   type SpecDraft,
@@ -67,6 +67,7 @@ type ProductDraft = {
   model: string
   name: string
   sku: string
+  purchasePrice: number
   sellPrice: number
   taxPercent: number
   category: Product['category']
@@ -98,6 +99,7 @@ function emptyProductDraft(category: Product['category']): ProductDraft {
     model: '',
     name: '',
     sku: '',
+    purchasePrice: 0,
     sellPrice: 0,
     taxPercent: category === 'USED_PHONE' ? 0 : 18,
     category,
@@ -222,6 +224,7 @@ export function PurchasePage() {
           name,
           model: model || undefined,
           category: productDraft.category || defaultProductCategory,
+          purchasePrice: Number(productDraft.purchasePrice) || 0,
           sellPrice: Number(productDraft.sellPrice) || 0,
           taxPercent: Number(productDraft.taxPercent) || 0,
           ...specPayload(productDraft),
@@ -239,7 +242,7 @@ export function PurchasePage() {
                   ...l,
                   productId: p.id,
                   taxPercent: Number(p.taxPercent ?? 18),
-                  unitCost: Number(p.sellPrice || 0),
+                  unitCost: Number(p.purchasePrice || p.sellPrice || 0),
                 }
               : l,
           ),
@@ -704,13 +707,6 @@ export function PurchasePage() {
                         options={ROM_OPTIONS.map((o) => ({ id: o, label: o }))}
                         onChange={(v) => updateLine(l.key, { rom: v })}
                       />
-                      <ComboSelect
-                        value={l.network}
-                        allowCreate
-                        placeholder="Type network…"
-                        options={NETWORK_OPTIONS.map((o) => ({ id: o, label: o }))}
-                        onChange={(v) => updateLine(l.key, { network: v })}
-                      />
                       <input
                         type="number"
                         min={0}
@@ -883,7 +879,7 @@ export function PurchasePage() {
             {productError}
           </p>
         ) : null}
-        <div className="purchase-fields">
+        <div className="purchase-fields" onKeyDown={enterMovesNext}>
           {mode === 'SPARES' ? (
             <label className="span-2">
               Type
@@ -918,14 +914,21 @@ export function PurchasePage() {
           </label>
           <label>
             SKU
+            <input value="Auto on save" readOnly tabIndex={-1} title="Auto-generated" />
+          </label>
+          <label>
+            Purchase price ₹
             <input
-              value={productDraft.sku}
-              onChange={(e) => setProductDraft({ ...productDraft, sku: e.target.value })}
-              placeholder="Auto if blank"
+              type="number"
+              min={0}
+              value={productDraft.purchasePrice || ''}
+              onChange={(e) =>
+                setProductDraft({ ...productDraft, purchasePrice: Number(e.target.value) || 0 })
+              }
             />
           </label>
           <label>
-            Sell ₹ (incl. tax)
+            Selling price ₹
             <input
               type="number"
               min={0}

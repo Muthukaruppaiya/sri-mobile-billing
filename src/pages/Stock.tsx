@@ -12,6 +12,8 @@ import { ProductSpecFields } from '../components/ProductSpecFields'
 import { BrandModelFields } from '../components/BrandModelFields'
 import {
   emptySpecs,
+  enterMovesNext,
+  isPhoneCategory,
   specPayload,
   specSummary,
   specsFromProduct,
@@ -41,9 +43,11 @@ const emptyProduct = {
   name: '',
   model: '',
   category: 'NEW_PHONE' as ProductCategory,
+  purchasePrice: 0,
   sellPrice: 0,
   taxPercent: 18,
   reorderLevel: 2,
+  imei: '',
   ...emptySpecs(),
 }
 
@@ -127,15 +131,19 @@ export function StockPage() {
       const name = draft.name.trim() || model || brand
       const sku = draft.sku.trim() || suggestSku(brand, model || name, draft.category)
       const specs = specPayload(draft)
+      const purchasePrice = Number(draft.purchasePrice) || 0
+      const sellPrice = Number(draft.sellPrice) || 0
       const body = {
         sku,
         brand,
         name,
         model: model || undefined,
         category: draft.category,
-        sellPrice: Number(draft.sellPrice) || 0,
+        purchasePrice,
+        sellPrice,
         taxPercent: Number(draft.taxPercent) || 0,
         reorderLevel: Math.max(0, Math.round(Number(draft.reorderLevel) || 0)),
+        imei: isPhoneCategory(draft.category) ? draft.imei.trim() || undefined : undefined,
         ...specs,
       }
       if (editId) {
@@ -145,14 +153,13 @@ export function StockPage() {
             name: body.name,
             brand: body.brand,
             model: body.model,
+            purchasePrice: body.purchasePrice,
             sellPrice: body.sellPrice,
             taxPercent: body.taxPercent,
             reorderLevel: body.reorderLevel,
             ram: specs.ram || null,
             rom: specs.rom || null,
             color: specs.color || null,
-            network: specs.network || null,
-            processor: specs.processor || null,
             spareType: specs.spareType || null,
             spareGrade: specs.spareGrade || null,
             specNote: specs.specNote || null,
@@ -186,6 +193,8 @@ export function StockPage() {
       ...emptySpecs(),
       category: cat,
       taxPercent: cat === 'USED_PHONE' ? 0 : 18,
+      imei: '',
+      purchasePrice: 0,
     })
     setFormError('')
     setAddOpen(true)
@@ -199,9 +208,11 @@ export function StockPage() {
       name: p.name,
       model: p.model || '',
       category: p.category,
+      purchasePrice: Number(p.purchasePrice || p.mrp || 0),
       sellPrice: Number(p.sellPrice || 0),
       taxPercent: Number(p.taxPercent ?? 18),
       reorderLevel: p.reorderLevel,
+      imei: '',
       ...specsFromProduct(p),
     })
     setFormError('')
@@ -218,8 +229,17 @@ export function StockPage() {
       setFormError('Enter product name or model')
       return
     }
+    if (!editId && isPhoneCategory(draft.category) && !draft.imei.trim()) {
+      setFormError('Enter IMEI for new / used phone')
+      return
+    }
     saveProductMut.mutate()
   }
+
+  const skuPreview =
+    editId && draft.sku
+      ? draft.sku
+      : suggestSku(draft.brand.trim() || 'X', draft.model.trim() || draft.name.trim() || 'ITEM', draft.category)
 
   if (!view) return <Navigate to="/app/stock/products" replace />
 
@@ -312,6 +332,7 @@ export function StockPage() {
                   <th>Product / model</th>
                   <th>Specs</th>
                   <th>Qty</th>
+                  <th>Buy ₹</th>
                   <th>Sell ₹</th>
                   <th>Status</th>
                   <th />
@@ -339,6 +360,9 @@ export function StockPage() {
                         {specSummary(p) || '—'}
                       </td>
                       <td style={{ fontFamily: 'var(--font-mono)' }}>{p.stockQty}</td>
+                      <td style={{ fontFamily: 'var(--font-mono)' }}>
+                        {formatINR(p.purchasePrice || p.mrp || 0)}
+                      </td>
                       <td style={{ fontFamily: 'var(--font-mono)' }}>
                         {formatINR(p.sellPrice || 0)}
                       </td>
@@ -436,7 +460,7 @@ export function StockPage() {
       <Modal
         open={addOpen}
         title={editId ? 'Edit product' : 'Add product'}
-        subtitle="Mobiles: RAM / ROM / color. Spares: type + grade (D, D+ for glass)."
+        subtitle="Mobiles: IMEI + RAM / ROM / color. Spares: type + grade (D, D+ for glass)."
         onClose={() => setAddOpen(false)}
         wide
         footer={
@@ -460,7 +484,7 @@ export function StockPage() {
             {formError}
           </p>
         ) : null}
-        <div className="purchase-fields">
+        <div className="purchase-fields" onKeyDown={enterMovesNext}>
           <label className="span-2">
             Type *
             <div className="filter-tabs" style={{ width: '100%' }}>
@@ -476,11 +500,13 @@ export function StockPage() {
                   key={id}
                   type="button"
                   className={`filter-tab${draft.category === id ? ' is-active' : ''}`}
+                  disabled={Boolean(editId)}
                   onClick={() =>
                     setDraft({
                       ...draft,
                       category: id,
                       taxPercent: id === 'USED_PHONE' ? 0 : draft.taxPercent || 18,
+                      imei: isPhoneCategory(id) ? draft.imei : '',
                       spareType: id === 'SPARE' || id === 'ACCESSORY' ? draft.spareType : '',
                       spareGrade: id === 'SPARE' || id === 'ACCESSORY' ? draft.spareGrade : '',
                     })
@@ -493,11 +519,7 @@ export function StockPage() {
           </label>
           <label>
             SKU
-            <input
-              value={draft.sku}
-              onChange={(e) => setDraft({ ...draft, sku: e.target.value })}
-              placeholder="Auto if blank"
-            />
+            <input value={skuPreview} readOnly tabIndex={-1} placeholder="Auto" title="Auto-generated" />
           </label>
           <BrandModelFields
             required
@@ -515,13 +537,35 @@ export function StockPage() {
               placeholder="Defaults to model"
             />
           </label>
+          {isPhoneCategory(draft.category) && !editId ? (
+            <label>
+              IMEI *
+              <input
+                value={draft.imei}
+                onChange={(e) => setDraft({ ...draft, imei: e.target.value })}
+                placeholder="IMEI / serial"
+                inputMode="numeric"
+              />
+            </label>
+          ) : null}
           <label>
-            Sell ₹ (incl. tax)
+            Purchase price ₹
+            <input
+              type="number"
+              min={0}
+              value={draft.purchasePrice || ''}
+              onChange={(e) => setDraft({ ...draft, purchasePrice: Number(e.target.value) || 0 })}
+              placeholder="Buy / cost"
+            />
+          </label>
+          <label>
+            Selling price ₹
             <input
               type="number"
               min={0}
               value={draft.sellPrice || ''}
               onChange={(e) => setDraft({ ...draft, sellPrice: Number(e.target.value) || 0 })}
+              placeholder="Sell (incl. tax)"
             />
           </label>
           <label>

@@ -2,7 +2,6 @@ import { ComboSelect } from './SearchableSelect'
 import {
   DISPLAY_GRADES,
   GLASS_GRADES,
-  NETWORK_OPTIONS,
   RAM_OPTIONS,
   ROM_OPTIONS,
   SPARE_TYPES,
@@ -66,24 +65,6 @@ export function ProductSpecFields({
               value={value.color}
               onChange={(e) => set('color', e.target.value)}
               placeholder="Black / Blue…"
-            />
-          </label>
-          <label>
-            Network
-            <ComboSelect
-              value={value.network}
-              allowCreate
-              placeholder="Type network…"
-              options={strOpts(NETWORK_OPTIONS)}
-              onChange={(v) => set('network', v)}
-            />
-          </label>
-          <label className="span-2">
-            Processor
-            <input
-              value={value.processor}
-              onChange={(e) => set('processor', e.target.value)}
-              placeholder="Snapdragon / Dimensity…"
             />
           </label>
         </>

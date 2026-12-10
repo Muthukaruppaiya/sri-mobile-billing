@@ -134,6 +134,8 @@ model Product {
   category     ProductCategory
   taxPercent   Decimal         @default(18) @db.Decimal(5, 2)
   mrp          Decimal?        @db.Decimal(12, 2)
+  /// Shop buy / cost price (for profit vs sellPrice)
+  purchasePrice Decimal?       @db.Decimal(12, 2)
   sellPrice    Decimal?        @db.Decimal(12, 2)
   stockQty     Int             @default(0)
   reorderLevel Int             @default(2)

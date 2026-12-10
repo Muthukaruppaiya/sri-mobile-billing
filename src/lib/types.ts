@@ -34,6 +34,7 @@ export type Product = {
   category: 'NEW_PHONE' | 'USED_PHONE' | 'SPARE' | 'ACCESSORY'
   taxPercent: string | number
   mrp?: string | number | null
+  purchasePrice?: string | number | null
   sellPrice?: string | number | null
   stockQty: number
   reorderLevel: number

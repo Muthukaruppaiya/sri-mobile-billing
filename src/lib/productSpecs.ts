@@ -99,14 +99,34 @@ export function specSummary(p: {
   const bits: string[] = []
   if (p.ram || p.rom) bits.push([p.ram, p.rom].filter(Boolean).join(' / '))
   if (p.color) bits.push(p.color)
-  if (p.network) bits.push(p.network)
-  if (p.processor) bits.push(p.processor)
   if (p.spareType) {
     bits.push([spareTypeLabel(p.spareType), p.spareGrade].filter(Boolean).join(' · '))
   } else if (p.spareGrade) {
     bits.push(p.spareGrade)
   }
   return bits.filter(Boolean).join(' · ')
+}
+
+/** Enter moves focus to the next field in a form (like Tab). */
+export function enterMovesNext(e: { key: string; target: EventTarget; currentTarget: EventTarget; preventDefault: () => void }) {
+  if (e.key !== 'Enter') return
+  const target = e.target as HTMLElement
+  if (target.tagName !== 'INPUT') return
+  if ((target as HTMLInputElement).type === 'submit') return
+  e.preventDefault()
+  const root = e.currentTarget as HTMLElement
+  const inputs = Array.from(
+    root.querySelectorAll<HTMLInputElement>(
+      'input:not([disabled]):not([type="hidden"]):not([type="button"]):not([type="submit"])',
+    ),
+  ).filter((el) => el.offsetParent !== null || el.getClientRects().length > 0)
+  const idx = inputs.indexOf(target as HTMLInputElement)
+  if (idx < 0) return
+  const next = inputs[idx + 1]
+  if (next) {
+    next.focus()
+    next.select?.()
+  }
 }
 
 export function isPhoneCategory(c: ProductCategory) {
