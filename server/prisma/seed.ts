@@ -147,9 +147,74 @@ async function main() {
     })
   }
 
+  // Demo IMEI units so Sale search works out of the box (pilot)
+  const redmi = await prisma.product.findUnique({ where: { sku: 'PH-XN13' } })
+  const samsung = await prisma.product.findUnique({ where: { sku: 'PH-SA15' } })
+  const used = await prisma.product.findUnique({ where: { sku: 'UP-GEN' } })
+  const demoUnits = [
+    redmi && {
+      imei: '860011122233341',
+      productId: redmi.id,
+      cost: 12000,
+      suggestedSellPrice: 14999,
+      color: 'Midnight Black',
+    },
+    redmi && {
+      imei: '860011122233342',
+      productId: redmi.id,
+      cost: 12000,
+      suggestedSellPrice: 14999,
+      color: 'Ocean Blue',
+    },
+    samsung && {
+      imei: '860011122233351',
+      productId: samsung.id,
+      cost: 13500,
+      suggestedSellPrice: 16999,
+      color: 'Blue Black',
+    },
+    used && {
+      imei: '860011122233361',
+      productId: used.id,
+      cost: 4500,
+      suggestedSellPrice: 6999,
+      color: 'Black',
+      conditionNote: 'Good — minor scratches',
+    },
+  ].filter(Boolean) as Array<{
+    imei: string
+    productId: string
+    cost: number
+    suggestedSellPrice: number
+    color: string
+    conditionNote?: string
+  }>
+
+  let unitsAdded = 0
+  for (const u of demoUnits) {
+    const existing = await prisma.phoneUnit.findUnique({ where: { imei: u.imei } })
+    if (existing) continue
+    await prisma.phoneUnit.create({
+      data: {
+        imei: u.imei,
+        productId: u.productId,
+        cost: u.cost,
+        suggestedSellPrice: u.suggestedSellPrice,
+        color: u.color,
+        conditionNote: u.conditionNote,
+        status: 'IN_STOCK',
+      },
+    })
+    await prisma.product.update({
+      where: { id: u.productId },
+      data: { stockQty: { increment: 1 } },
+    })
+    unitsAdded += 1
+  }
+
   console.log('Seeded login:', admin.username, '/ admin123')
   console.log('Staff: counter1, counter2 / emp123')
-  console.log('Catalog SKUs only — no demo suppliers or purchases')
+  console.log(`Demo phone units added: ${unitsAdded} (target ${demoUnits.length})`)
 }
 
 main()

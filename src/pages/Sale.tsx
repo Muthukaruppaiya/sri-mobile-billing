@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Navigate, useParams } from 'react-router-dom'
+import { Link, Navigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence } from 'framer-motion'
 import { RefreshCw, Landmark, Printer } from 'lucide-react'
@@ -411,7 +411,15 @@ export function SalePage() {
                 options={phoneOptions}
                 value={phoneUnitId}
                 placeholder="Search brand, model, IMEI…"
-                emptyLabel="No phones match"
+                emptyLabel={
+                  stockQ.isLoading
+                    ? 'Loading stock…'
+                    : stockQ.isError
+                      ? 'Could not load stock — refresh and try again'
+                      : phones.length === 0
+                        ? `No ${kind === 'NEW_MOBILE' ? 'new' : 'used'} phones in stock`
+                        : 'No phones match'
+                }
                 onChange={(id) => {
                   setPhoneUnitId(id)
                   const p = phones.find((x) => x.id === id)
@@ -422,6 +430,14 @@ export function SalePage() {
                   }
                 }}
               />
+              {!stockQ.isLoading && !stockQ.isError && phones.length === 0 ? (
+                <p className="muted" style={{ margin: '8px 0 0', fontSize: 'var(--fs-xs)' }}>
+                  Sale needs IMEI units in stock. Receive phones under{' '}
+                  <Link to="/app/purchase">Purchase</Link>, or check{' '}
+                  <Link to="/app/stock/phones">Stock → Phone units</Link>.
+                  Product SKUs alone (without IMEI) will not appear here.
+                </p>
+              ) : null}
             </label>
             <label>
               {kind === 'USED_PHONE' ? 'Sale ₹ (suggested)' : 'Sell ₹ (incl. tax)'}
