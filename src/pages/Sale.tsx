@@ -54,6 +54,7 @@ export function SalePage() {
   const [error, setError] = useState('')
   const [customer, setCustomer] = useState<CustomerDraft>(emptyCustomerDraft)
   const [phoneUnitId, setPhoneUnitId] = useState('')
+  const [productId, setProductId] = useState('')
   const [unitPrice, setUnitPrice] = useState(0)
   const [discount, setDiscount] = useState(0)
   const [taxPercent, setTaxPercent] = useState(18)
@@ -75,6 +76,7 @@ export function SalePage() {
   useEffect(() => {
     setCustomer(emptyCustomerDraft())
     setPhoneUnitId('')
+    setProductId('')
     setUnitPrice(0)
     setDiscount(0)
     setInHand(0)
@@ -90,35 +92,81 @@ export function SalePage() {
     setFinanceOpen(false)
   }, [kind])
 
+  const stockCategory = kind === 'NEW_MOBILE' ? 'NEW_PHONE' : 'USED_PHONE'
+
   const stockQ = useQuery({
     queryKey: ['stock'],
     queryFn: () => api<{ products: Product[]; phones: PhoneUnit[] }>('/stock'),
+    staleTime: 0,
+    refetchOnMount: 'always',
   })
 
+  /** Same stock as Stock page — IMEI units for this sale type */
   const phones = useMemo(() => {
     const list = stockQ.data?.phones || []
-    return list.filter((p) =>
-      kind === 'NEW_MOBILE'
-        ? p.product.category === 'NEW_PHONE'
-        : p.product.category === 'USED_PHONE',
-    )
-  }, [stockQ.data, kind])
+    return list.filter((p) => p.product?.category === stockCategory)
+  }, [stockQ.data, stockCategory])
 
-  const phoneOptions = useMemo(
-    () =>
-      phones.map((p) => {
+  /** Phone SKUs in Stock without an IMEI row yet (still sellable via product) */
+  const catalogPhones = useMemo(() => {
+    const unitProductIds = new Set(phones.map((p) => p.productId || p.product?.id))
+    return (stockQ.data?.products || []).filter(
+      (p) =>
+        p.category === stockCategory &&
+        p.stockQty > 0 &&
+        !unitProductIds.has(p.id),
+    )
+  }, [stockQ.data, stockCategory, phones])
+
+  const stockOptions = useMemo(
+    () => [
+      ...phones.map((p) => {
         const specs = specSummary(p.product)
+        const sell = Number(p.suggestedSellPrice || p.product.sellPrice || 0)
         return {
-          id: p.id,
+          id: `unit:${p.id}`,
           label: `${p.product.brand} ${p.product.name}`,
-          hint: `IMEI ${p.imei}${p.color ? ` · ${p.color}` : ''}${specs ? ` · ${specs}` : ''}`,
-          terms: phoneSearchBlob(p),
+          hint: [
+            `IMEI ${p.imei}`,
+            sell ? `Sell ${formatINR(sell)}` : null,
+            p.color,
+            specs,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          terms: [...phoneSearchBlob(p), p.imei, String(sell)],
         }
       }),
-    [phones],
+      ...catalogPhones.map((p) => {
+        const specs = specSummary(p)
+        const sell = Number(p.sellPrice || 0)
+        return {
+          id: `product:${p.id}`,
+          label: `${p.brand} ${p.name}`,
+          hint: [
+            `Qty ${p.stockQty}`,
+            sell ? `Sell ${formatINR(sell)}` : null,
+            'No IMEI yet',
+            specs,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          terms: [p.brand, p.name, p.model, p.sku, specs, String(sell)],
+        }
+      }),
+    ],
+    [phones, catalogPhones],
   )
 
+  const stockSelectValue = phoneUnitId
+    ? `unit:${phoneUnitId}`
+    : productId
+      ? `product:${productId}`
+      : ''
+
   const selected = phones.find((p) => p.id === phoneUnitId)
+  const selectedProduct =
+    selected?.product || catalogPhones.find((p) => p.id === productId) || null
 
   const lineTotal = Math.round(Math.max(unitPrice - discount, 0))
   const gst = splitInclusive(lineTotal, taxPercent)
@@ -145,13 +193,21 @@ export function SalePage() {
           paymentMode,
           notes: notes || undefined,
           items: [
-            {
-              phoneUnitId,
-              qty: 1,
-              unitPrice,
-              discount,
-              taxPercent,
-            },
+            phoneUnitId
+              ? {
+                  phoneUnitId,
+                  qty: 1,
+                  unitPrice,
+                  discount,
+                  taxPercent,
+                }
+              : {
+                  productId,
+                  qty: 1,
+                  unitPrice,
+                  discount,
+                  taxPercent,
+                },
           ],
           ...(useExchange
             ? {
@@ -186,6 +242,7 @@ export function SalePage() {
       setPaymentMode('CASH')
       setCustomer(emptyCustomerDraft())
       setPhoneUnitId('')
+      setProductId('')
       setUnitPrice(0)
       setDiscount(0)
       setInHand(0)
@@ -201,6 +258,7 @@ export function SalePage() {
       qc.invalidateQueries({ queryKey: ['sales'] })
       qc.invalidateQueries({ queryKey: ['reports'] })
       qc.invalidateQueries({ queryKey: ['customers'] })
+      qc.invalidateQueries({ queryKey: ['products'] })
     },
     onError: (e: Error) => setError(e.message),
   })
@@ -266,7 +324,7 @@ export function SalePage() {
       setError('Enter customer name')
       return
     }
-    if (!phoneUnitId) {
+    if (!phoneUnitId && !productId) {
       setError('Select a phone from stock')
       return
     }
@@ -400,42 +458,61 @@ export function SalePage() {
         <section className="purchase-card purchase-card--lines purchase-card--lines-wide">
           <div className="purchase-lines-head">
             <h2>
-              Phone & options <TitleCount n={phoneUnitId ? 1 : 0} />
+              Phone & options <TitleCount n={phoneUnitId || productId ? 1 : 0} />
             </h2>
           </div>
 
           <div className="purchase-fields" style={{ marginBottom: 14 }}>
             <label className="span-2">
-              Stock unit * (search brand / model / IMEI)
+              From stock * (same as Stock page)
               <SearchableSelect
-                options={phoneOptions}
-                value={phoneUnitId}
+                options={stockOptions}
+                value={stockSelectValue}
                 placeholder="Search brand, model, IMEI…"
                 emptyLabel={
                   stockQ.isLoading
                     ? 'Loading stock…'
                     : stockQ.isError
                       ? 'Could not load stock — refresh and try again'
-                      : phones.length === 0
+                      : stockOptions.length === 0
                         ? `No ${kind === 'NEW_MOBILE' ? 'new' : 'used'} phones in stock`
                         : 'No phones match'
                 }
                 onChange={(id) => {
-                  setPhoneUnitId(id)
-                  const p = phones.find((x) => x.id === id)
-                  if (p) {
-                    const suggested = Number(p.suggestedSellPrice || p.product.sellPrice || 0)
-                    setUnitPrice(Math.round(kind === 'USED_PHONE' ? suggested : Number(p.product.sellPrice || p.cost || 0)))
-                    setTaxPercent(Number(p.product.taxPercent ?? (kind === 'USED_PHONE' ? 0 : 18)))
+                  if (id.startsWith('unit:')) {
+                    const unitId = id.slice(5)
+                    setPhoneUnitId(unitId)
+                    setProductId('')
+                    const p = phones.find((x) => x.id === unitId)
+                    if (p) {
+                      const suggested = Number(p.suggestedSellPrice || p.product.sellPrice || 0)
+                      setUnitPrice(Math.round(suggested || 0))
+                      setTaxPercent(Number(p.product.taxPercent ?? (kind === 'USED_PHONE' ? 0 : 18)))
+                    }
+                    return
+                  }
+                  if (id.startsWith('product:')) {
+                    const pid = id.slice(8)
+                    setProductId(pid)
+                    setPhoneUnitId('')
+                    const p = catalogPhones.find((x) => x.id === pid)
+                    if (p) {
+                      setUnitPrice(Math.round(Number(p.sellPrice || 0)))
+                      setTaxPercent(Number(p.taxPercent ?? (kind === 'USED_PHONE' ? 0 : 18)))
+                    }
                   }
                 }}
               />
-              {!stockQ.isLoading && !stockQ.isError && phones.length === 0 ? (
+              {!stockQ.isLoading && !stockQ.isError ? (
                 <p className="muted" style={{ margin: '8px 0 0', fontSize: 'var(--fs-xs)' }}>
-                  Sale needs IMEI units in stock. Receive phones under{' '}
-                  <Link to="/app/purchase">Purchase</Link>, or check{' '}
-                  <Link to="/app/stock/phones">Stock → Phone units</Link>.
-                  Product SKUs alone (without IMEI) will not appear here.
+                  {stockOptions.length
+                    ? `${stockOptions.length} from Stock · ${kind === 'NEW_MOBILE' ? 'New mobile' : 'Used phone'}`
+                    : (
+                      <>
+                        No {kind === 'NEW_MOBILE' ? 'new' : 'used'} phones in stock. Add under{' '}
+                        <Link to="/app/stock">Stock</Link>.
+                      </>
+                    )}
                 </p>
               ) : null}
             </label>
@@ -468,20 +545,24 @@ export function SalePage() {
             </label>
             {kind === 'USED_PHONE' ? (
               <p className="muted span-2" style={{ margin: 0, fontSize: 'var(--fs-xs)' }}>
-                Suggested {selected ? formatINR(selected.suggestedSellPrice || selected.product.sellPrice || 0) : '—'}
-                {selected && specSummary(selected.product) ? ` · Specs: ${specSummary(selected.product)}` : ''}
+                Suggested{' '}
+                {selected
+                  ? formatINR(selected.suggestedSellPrice || selected.product.sellPrice || 0)
+                  : selectedProduct
+                    ? formatINR(selectedProduct.sellPrice || 0)
+                    : '—'}
+                {selectedProduct && specSummary(selectedProduct)
+                  ? ` · Specs: ${specSummary(selectedProduct)}`
+                  : ''}
               </p>
             ) : (
-              <>
-                <label>
-                  Cost (ref)
-                  <input readOnly value={selected ? formatINR(selected.cost) : '—'} />
-                </label>
-                <p className="muted span-2" style={{ margin: 0, fontSize: 'var(--fs-xs)' }}>
-                  Charged {formatINR(lineTotal)} includes GST {formatINR(gst.tax)}
-                  {selected && specSummary(selected.product) ? ` · Specs: ${specSummary(selected.product)}` : ''}
-                </p>
-              </>
+              <p className="muted span-2" style={{ margin: 0, fontSize: 'var(--fs-xs)' }}>
+                Charged {formatINR(lineTotal)} includes GST {formatINR(gst.tax)}
+                {selected?.imei ? ` · IMEI ${selected.imei}` : ''}
+                {selectedProduct && specSummary(selectedProduct)
+                  ? ` · Specs: ${specSummary(selectedProduct)}`
+                  : ''}
+              </p>
             )}
           </div>
 

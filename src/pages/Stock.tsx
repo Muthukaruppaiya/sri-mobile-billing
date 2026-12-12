@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Navigate, useParams } from 'react-router-dom'
 import { Plus } from 'lucide-react'
 import { api } from '../lib/api'
 import type { PhoneUnit, Product } from '../lib/types'
@@ -66,12 +65,24 @@ function suggestSku(brand: string, model: string, category: ProductCategory) {
   return `${prefix}-${b}-${m}-${tip}`
 }
 
+type StockRow =
+  | {
+      kind: 'phone'
+      key: string
+      phone: PhoneUnit
+      product: Product
+      category: ProductCategory
+    }
+  | {
+      kind: 'product'
+      key: string
+      product: Product
+      category: ProductCategory
+    }
+
 export function StockPage() {
-  const { tab } = useParams()
-  const view = tab === 'phones' ? 'phones' : tab === 'products' ? 'products' : null
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<StockFilter>('ALL')
-  const [phoneFilter, setPhoneFilter] = useState<'ALL' | 'NEW_PHONE' | 'USED_PHONE'>('ALL')
   const [addOpen, setAddOpen] = useState(false)
   const [editId, setEditId] = useState<string | null>(null)
   const [draft, setDraft] = useState(emptyProduct)
@@ -98,31 +109,67 @@ export function StockPage() {
   const phones = stockQ.data?.phones || []
   const low = products.filter((p) => p.stockQty <= p.reorderLevel)
 
+  const rows = useMemo(() => {
+    const list: StockRow[] = []
+    const phoneProductIds = new Set<string>()
+    for (const phone of phones) {
+      phoneProductIds.add(phone.productId || phone.product?.id)
+      list.push({
+        kind: 'phone',
+        key: `phone-${phone.id}`,
+        phone,
+        product: phone.product,
+        category: phone.product.category,
+      })
+    }
+    for (const product of products) {
+      // Spares / accessories always listed by SKU qty
+      if (product.category === 'SPARE' || product.category === 'ACCESSORY') {
+        list.push({
+          kind: 'product',
+          key: `product-${product.id}`,
+          product,
+          category: product.category,
+        })
+        continue
+      }
+      // Phone SKUs with no IMEI unit yet — still show so Sale/Stock stay in sync
+      if (
+        (product.category === 'NEW_PHONE' || product.category === 'USED_PHONE') &&
+        !phoneProductIds.has(product.id)
+      ) {
+        list.push({
+          kind: 'product',
+          key: `product-${product.id}`,
+          product,
+          category: product.category,
+        })
+      }
+    }
+    return list
+  }, [phones, products])
+
   const counts = useMemo(() => {
     const c: Record<StockFilter, number> = {
-      ALL: products.length,
+      ALL: rows.length,
       NEW_PHONE: 0,
       USED_PHONE: 0,
       SPARE: 0,
       ACCESSORY: 0,
     }
-    for (const p of products) c[p.category] = (c[p.category] || 0) + 1
+    for (const row of rows) c[row.category] = (c[row.category] || 0) + 1
     return c
-  }, [products])
+  }, [rows])
 
-  const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
-      if (filter !== 'ALL' && p.category !== filter) return false
-      return matchesQuery(q, ...productSearchBlob(p))
+  const filtered = useMemo(() => {
+    return rows.filter((row) => {
+      if (filter !== 'ALL' && row.category !== filter) return false
+      if (row.kind === 'phone') {
+        return matchesQuery(q, ...phoneSearchBlob(row.phone), row.phone.imei)
+      }
+      return matchesQuery(q, ...productSearchBlob(row.product))
     })
-  }, [products, q, filter])
-
-  const filteredPhones = useMemo(() => {
-    return phones.filter((p) => {
-      if (phoneFilter !== 'ALL' && p.product.category !== phoneFilter) return false
-      return matchesQuery(q, ...phoneSearchBlob(p))
-    })
-  }, [phones, q, phoneFilter])
+  }, [rows, q, filter])
 
   const saveProductMut = useMutation({
     mutationFn: () => {
@@ -184,9 +231,7 @@ export function StockPage() {
   })
 
   function openAdd(category?: ProductCategory) {
-    const cat =
-      category ||
-      (filter !== 'ALL' ? (filter as ProductCategory) : 'NEW_PHONE')
+    const cat = category || (filter !== 'ALL' ? (filter as ProductCategory) : 'NEW_PHONE')
     setEditId(null)
     setDraft({
       ...emptyProduct,
@@ -239,228 +284,186 @@ export function StockPage() {
   const skuPreview =
     editId && draft.sku
       ? draft.sku
-      : suggestSku(draft.brand.trim() || 'X', draft.model.trim() || draft.name.trim() || 'ITEM', draft.category)
-
-  if (!view) return <Navigate to="/app/stock/products" replace />
+      : suggestSku(
+          draft.brand.trim() || 'X',
+          draft.model.trim() || draft.name.trim() || 'ITEM',
+          draft.category,
+        )
 
   return (
     <div className="section-gap">
       <PageHeader
-        title={view === 'products' ? 'Stock · Products' : 'Stock · Phone units'}
-        subtitle={
-          view === 'products'
-            ? 'Mobiles with RAM/ROM · spares with type & grade (D / D+)'
-            : 'IMEI units in hand — filter new or used'
-        }
+        title="Stock"
+        subtitle="Mobiles (with IMEI) · spares · accessories — one list"
         action={
-          view === 'products' ? (
-            <button type="button" className="btn btn--primary" onClick={() => openAdd()}>
-              <Plus size={14} /> Add product
-            </button>
-          ) : undefined
+          <button type="button" className="btn btn--primary" onClick={() => openAdd()}>
+            <Plus size={14} /> Add stock
+          </button>
         }
       />
 
       <div className="mini-stat-grid">
-        <MiniStat label="SKUs" value={String(valueQ.data?.skuCount ?? '—')} tone="ok" />
-        <MiniStat label="Phone units" value={String(valueQ.data?.phoneUnits ?? '—')} tone="info" />
+        <MiniStat label="Items" value={String(rows.length)} tone="ok" />
+        <MiniStat label="Phone units" value={String(valueQ.data?.phoneUnits ?? phones.length)} tone="info" />
         <MiniStat label="Sell value" value={formatINR(valueQ.data?.stockSellValue ?? 0)} />
         <MiniStat label="Low stock" value={String(low.length)} tone="warn" />
       </div>
 
       <Panel style={{ padding: 12 }}>
         <div className="filter-bar">
-          {view === 'products' ? (
-            <div className="filter-tabs" role="tablist" aria-label="Product type">
-              {FILTERS.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={filter === f.id}
-                  className={`filter-tab${filter === f.id ? ' is-active' : ''}`}
-                  onClick={() => setFilter(f.id)}
-                >
-                  {f.label}
-                  <span className="filter-count">({counts[f.id]})</span>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="filter-tabs" role="tablist" aria-label="Phone type">
-              {(
-                [
-                  { id: 'ALL' as const, label: 'All phones' },
-                  { id: 'NEW_PHONE' as const, label: 'New' },
-                  { id: 'USED_PHONE' as const, label: 'Used' },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={phoneFilter === f.id}
-                  className={`filter-tab${phoneFilter === f.id ? ' is-active' : ''}`}
-                  onClick={() => setPhoneFilter(f.id)}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="filter-tabs" role="tablist" aria-label="Stock type">
+            {FILTERS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                role="tab"
+                aria-selected={filter === f.id}
+                className={`filter-tab${filter === f.id ? ' is-active' : ''}`}
+                onClick={() => setFilter(f.id)}
+              >
+                {f.label}
+                <span className="filter-count">({counts[f.id]})</span>
+              </button>
+            ))}
+          </div>
           <div style={{ flex: 1, minWidth: 180 }}>
             <SearchField
               value={q}
               onChange={setQ}
-              placeholder={
-                view === 'products'
-                  ? 'Search brand, model, RAM, ROM, grade, SKU…'
-                  : 'Search IMEI, brand, model, RAM…'
-              }
+              placeholder="Search IMEI, brand, model, SKU, RAM…"
             />
           </div>
         </div>
 
-        {view === 'products' ? (
-          <div className="table-wrap">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>SKU</th>
-                  <th>Type</th>
-                  <th>Brand</th>
-                  <th>Product / model</th>
-                  <th>Specs</th>
-                  <th>Qty</th>
-                  <th>Buy ₹</th>
-                  <th>Sell ₹</th>
-                  <th>Status</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {filteredProducts.map((p) => {
-                  const isLow = p.stockQty <= p.reorderLevel
+        <div className="table-wrap">
+          <table className="data">
+            <thead>
+              <tr>
+                <th>IMEI</th>
+                <th>Type</th>
+                <th>Brand</th>
+                <th>Product / model</th>
+                <th>Specs</th>
+                <th>Qty</th>
+                <th>Buy ₹</th>
+                <th>Sell ₹</th>
+                <th>Status</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((row) => {
+                if (row.kind === 'phone') {
+                  const p = row.phone
+                  const product = row.product
                   return (
-                    <tr key={p.id}>
-                      <td style={{ fontFamily: 'var(--font-mono)' }}>{p.sku}</td>
+                    <tr key={row.key}>
+                      <td style={{ fontWeight: 600, fontFamily: 'var(--font-mono)' }}>{p.imei}</td>
                       <td>
-                        <span className="chip">{categoryLabel[p.category]}</span>
+                        <span className="chip">{categoryLabel[row.category]}</span>
                       </td>
-                      <td>{p.brand}</td>
+                      <td>{product.brand}</td>
                       <td style={{ fontWeight: 600 }}>
-                        {p.name}
-                        {p.model && p.model !== p.name ? (
+                        {product.name}
+                        {product.model && product.model !== product.name ? (
                           <div className="muted" style={{ fontSize: 'var(--fs-xs)' }}>
-                            {p.model}
+                            {product.model}
                           </div>
                         ) : null}
                       </td>
                       <td className="muted" style={{ fontSize: 'var(--fs-xs)' }}>
-                        {specSummary(p) || '—'}
+                        {specSummary(product) || '—'}
                       </td>
-                      <td style={{ fontFamily: 'var(--font-mono)' }}>{p.stockQty}</td>
+                      <td style={{ fontFamily: 'var(--font-mono)' }}>1</td>
+                      <td style={{ fontFamily: 'var(--font-mono)' }}>{formatINR(p.cost)}</td>
                       <td style={{ fontFamily: 'var(--font-mono)' }}>
-                        {formatINR(p.purchasePrice || p.mrp || 0)}
-                      </td>
-                      <td style={{ fontFamily: 'var(--font-mono)' }}>
-                        {formatINR(p.sellPrice || 0)}
+                        {formatINR(p.suggestedSellPrice || product.sellPrice || 0)}
                       </td>
                       <td>
-                        <span className={`chip ${isLow ? 'chip--warn' : 'chip--live'}`}>
-                          {isLow ? 'Low' : 'OK'}
-                        </span>
+                        <span className="chip chip--live">{p.status}</span>
                       </td>
                       <td>
                         <button
                           type="button"
                           className="btn btn--ghost"
                           style={{ padding: '4px 8px', fontSize: '0.72rem' }}
-                          onClick={() => openEdit(p)}
+                          onClick={() => openEdit(product)}
                         >
                           Edit
                         </button>
                       </td>
                     </tr>
                   )
-                })}
-              </tbody>
-            </table>
-            {!filteredProducts.length ? (
-              <div className="empty-state">
-                {q || filter !== 'ALL' ? (
-                  'No products match this filter.'
-                ) : (
-                  <>
-                    No products yet.{' '}
-                    <button type="button" className="btn btn--ghost" onClick={() => openAdd()}>
-                      Add product
-                    </button>
-                  </>
-                )}
-              </div>
-            ) : null}
-          </div>
-        ) : (
-          <div className="table-wrap">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>IMEI</th>
-                  <th>Type</th>
-                  <th>Brand</th>
-                  <th>Model</th>
-                  <th>Specs</th>
-                  <th>Cost</th>
-                  <th>Purchased</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredPhones.map((p) => (
-                  <tr key={p.id}>
-                    <td style={{ fontWeight: 600, fontFamily: 'var(--font-mono)' }}>{p.imei}</td>
+                }
+
+                const product = row.product
+                const isLow = product.stockQty <= product.reorderLevel
+                return (
+                  <tr key={row.key}>
+                    <td className="muted">—</td>
                     <td>
-                      <span className="chip">
-                        {p.product.category === 'USED_PHONE' ? 'Used' : 'New'}
-                      </span>
+                      <span className="chip">{categoryLabel[row.category]}</span>
                     </td>
-                    <td>{p.product.brand}</td>
-                    <td>
-                      {p.product.name}
-                      {p.product.model ? (
+                    <td>{product.brand}</td>
+                    <td style={{ fontWeight: 600 }}>
+                      {product.name}
+                      {product.model && product.model !== product.name ? (
                         <div className="muted" style={{ fontSize: 'var(--fs-xs)' }}>
-                          {p.product.model}
+                          {product.model}
                         </div>
                       ) : null}
                     </td>
                     <td className="muted" style={{ fontSize: 'var(--fs-xs)' }}>
-                      {specSummary(p.product) || '—'}
+                      {specSummary(product) || '—'}
                     </td>
-                    <td style={{ fontFamily: 'var(--font-mono)' }}>{formatINR(p.cost)}</td>
-                    <td>{new Date(p.purchasedAt).toLocaleDateString('en-IN')}</td>
+                    <td style={{ fontFamily: 'var(--font-mono)' }}>{product.stockQty}</td>
+                    <td style={{ fontFamily: 'var(--font-mono)' }}>
+                      {formatINR(product.purchasePrice || product.mrp || 0)}
+                    </td>
+                    <td style={{ fontFamily: 'var(--font-mono)' }}>
+                      {formatINR(product.sellPrice || 0)}
+                    </td>
                     <td>
-                      <span className="chip chip--live">{p.status}</span>
+                      <span className={`chip ${isLow ? 'chip--warn' : 'chip--live'}`}>
+                        {isLow ? 'Low' : 'OK'}
+                      </span>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn btn--ghost"
+                        style={{ padding: '4px 8px', fontSize: '0.72rem' }}
+                        onClick={() => openEdit(product)}
+                      >
+                        Edit
+                      </button>
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            {!filteredPhones.length ? (
-              <div className="empty-state">
-                {q || phoneFilter !== 'ALL'
-                  ? 'No phone units match this filter.'
-                  : 'No phone units in stock yet.'}
-              </div>
-            ) : null}
-          </div>
-        )}
+                )
+              })}
+            </tbody>
+          </table>
+          {!filtered.length ? (
+            <div className="empty-state">
+              {q || filter !== 'ALL' ? (
+                'No stock matches this filter.'
+              ) : (
+                <>
+                  No stock yet.{' '}
+                  <button type="button" className="btn btn--ghost" onClick={() => openAdd()}>
+                    Add stock
+                  </button>
+                </>
+              )}
+            </div>
+          ) : null}
+        </div>
       </Panel>
 
       <Modal
         open={addOpen}
-        title={editId ? 'Edit product' : 'Add product'}
-        subtitle="Mobiles: IMEI + RAM / ROM / color. Spares: type + grade (D, D+ for glass)."
+        title={editId ? 'Edit stock' : 'Add stock'}
+        subtitle="Mobiles need IMEI. Spares use type + grade (D / D+)."
         onClose={() => setAddOpen(false)}
         wide
         footer={
@@ -474,7 +477,7 @@ export function StockPage() {
               disabled={saveProductMut.isPending}
               onClick={saveProduct}
             >
-              {saveProductMut.isPending ? 'Saving…' : 'Save product'}
+              {saveProductMut.isPending ? 'Saving…' : 'Save'}
             </button>
           </>
         }

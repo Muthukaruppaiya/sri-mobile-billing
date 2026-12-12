@@ -5,6 +5,7 @@ import { Search, UserPlus, UserCheck } from 'lucide-react'
 import { api } from '../lib/api'
 import type { Customer } from '../lib/types'
 import { digitsOnly } from '../lib/search'
+import { focusNextField } from '../lib/productSpecs'
 
 export type CustomerDraft = {
   customerId: string | null
@@ -140,6 +141,22 @@ export function CustomerPhoneField({ value, onChange, showName = true, disabled 
               autoComplete="tel"
               placeholder="Mobile number…"
               onChange={(e) => onPhoneChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return
+                e.preventDefault()
+                if (showSuggest && matches.length) {
+                  pick(matches[0])
+                  window.setTimeout(() => {
+                    const nameInput = rootRef.current?.querySelector<HTMLInputElement>(
+                      'input:not([inputmode="tel"])',
+                    )
+                    nameInput?.focus()
+                    nameInput?.select()
+                  }, 0)
+                  return
+                }
+                focusNextField(e.currentTarget)
+              }}
               onFocus={() => {
                 if (digitsOnly(value.phone).length >= 3 && !value.customerId) {
                   place()

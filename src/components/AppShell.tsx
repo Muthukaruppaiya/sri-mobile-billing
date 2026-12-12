@@ -18,6 +18,7 @@ import type { LucideIcon } from 'lucide-react'
 import { AmbientBackground } from './ui'
 import { useAuth } from '../lib/auth'
 import { useSettings, type AppSettings } from '../lib/settings'
+import { installEnterAdvancesFields } from '../lib/productSpecs'
 
 type NavChild = { to: string; label: string; flag?: keyof AppSettings }
 type NavModule = {
@@ -57,11 +58,8 @@ const navModules: NavModule[] = [
     id: 'stock',
     label: 'Stock',
     icon: Package,
+    to: '/app/stock',
     flag: 'moduleStock',
-    children: [
-      { to: '/app/stock/products', label: 'Products (mobiles / spares)' },
-      { to: '/app/stock/phones', label: 'Phone units (IMEI)' },
-    ],
   },
   { id: 'reports', label: 'Reports', icon: BarChart3, to: '/app/reports', flag: 'moduleReports' },
   {
@@ -100,7 +98,7 @@ const navModules: NavModule[] = [
 const mobileLinks = [
   { to: '/app', end: true, label: 'Home', icon: LayoutDashboard, flag: undefined as keyof AppSettings | undefined },
   { to: '/app/purchase/new', label: 'Purchase', icon: PackagePlus, flag: 'modulePurchase' as const },
-  { to: '/app/stock/products', label: 'Stock', icon: Package, flag: 'moduleStock' as const },
+  { to: '/app/stock', label: 'Stock', icon: Package, flag: 'moduleStock' as const },
   { to: '/app/billing/new', label: 'Sale', icon: ShoppingBag, flag: 'moduleSale' as const },
   { to: '/app/service/booking', label: 'Service', icon: Wrench, flag: 'moduleService' as const },
 ]
@@ -144,6 +142,8 @@ export function AppShell() {
     setOpenId(activeModuleId(location.pathname, modules))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sync open group to route
   }, [location.pathname, isAdmin, settings])
+
+  useEffect(() => installEnterAdvancesFields(), [])
 
   if (loading) {
     return (

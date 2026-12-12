@@ -54,6 +54,7 @@ export type PurchaseType = 'NEW_MOBILE' | 'SPARES' | 'USED_PHONE'
 export type PhoneUnit = {
   id: string
   imei: string
+  productId?: string
   cost: string | number
   suggestedSellPrice?: string | number | null
   status: string

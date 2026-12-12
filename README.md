@@ -39,8 +39,8 @@ docker compose up -d
 ## Run
 
 ```bash
-# repo root — installs UI + server deps (and generates Prisma client)
-npm install
+# first time — install UI + server deps
+npm run setup
 
 # first time only: create tables + seed logins
 cd server
@@ -49,11 +49,13 @@ npx prisma db push
 npm run seed
 cd ..
 
-# starts API + UI together
+# ONE command — frontend + backend together
 npm run dev
 ```
 
-`npm run dev:api` / `npm run dev:web` start either one alone.
+`npm run dev` starts **both** API and Vite. Stop with `Ctrl+C` (both stop).
+
+Alone if needed: `npm run dev:api` or `npm run dev:web`.
 
 - Frontend: http://localhost:5173  
 - API: http://localhost:4000/api/health  

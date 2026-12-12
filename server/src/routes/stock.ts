@@ -16,7 +16,6 @@ stockRouter.get('/', async (_req, res) => {
       where: { status: PhoneStatus.IN_STOCK },
       include: { product: true },
       orderBy: { purchasedAt: 'desc' },
-      take: 200,
     }),
   ])
   res.json({ products, phones })

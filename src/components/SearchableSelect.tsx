@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { focusNextField } from '../lib/productSpecs'
 import { createPortal } from 'react-dom'
 import { Search, X } from 'lucide-react'
 import { matchesQuery } from '../lib/search'
@@ -169,6 +170,11 @@ export function SearchableSelect({
       if (row?.kind === 'create') pick(createText, { id: createText, label: createText, terms: [createText] })
       else if (row?.option) pick(row.option.id, row.option)
       else commitTyped()
+      // After pick / commit, move like Tab to the next field
+      window.setTimeout(() => {
+        const el = inputRef.current
+        if (el) focusNextField(el)
+      }, 0)
     } else if (e.key === 'Escape') {
       setQ(selectedLabel)
       setOpen(false)

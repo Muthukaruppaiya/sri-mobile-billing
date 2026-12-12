@@ -1,11 +1,11 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowUpRight, ClipboardList, PackagePlus, ShoppingBag, Wrench } from 'lucide-react'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { formatINR } from '../lib/types'
-import { dayRangeIso, localDateInput } from '../lib/format'
+import { dayRangeIso, formatDate, localDateInput, monthStartInput } from '../lib/format'
 import { MiniStat, PageHeader, Panel } from '../components/ui'
 
 type TodayOverview = {
@@ -17,11 +17,27 @@ type TodayOverview = {
   credit: { pendingAmount: number; receivableAmount: number }
 }
 
+function weekStartInput(d = new Date()) {
+  const x = new Date(d)
+  const day = x.getDay()
+  const diff = day === 0 ? 6 : day - 1
+  x.setDate(x.getDate() - diff)
+  return localDateInput(x)
+}
+
 export function DashboardPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const today = localDateInput()
-  const range = useMemo(() => dayRangeIso(today, today), [today])
+  const [from, setFrom] = useState(today)
+  const [to, setTo] = useState(today)
+
+  const range = useMemo(() => dayRangeIso(from, to), [from, to])
+  const isToday = from === today && to === today
+  const rangeLabel =
+    from === to
+      ? formatDate(from)
+      : `${formatDate(from)} – ${formatDate(to)}`
 
   const overviewQ = useQuery({
     queryKey: ['reports', 'overview', range.from, range.to],
@@ -39,37 +55,101 @@ export function DashboardPage() {
     { to: '/app/purchase/new', icon: PackagePlus, color: 'var(--brand)', title: 'Purchase', hint: 'New / spare / used' },
   ]
 
+  function setPreset(kind: 'today' | 'week' | 'month') {
+    if (kind === 'today') {
+      setFrom(today)
+      setTo(today)
+      return
+    }
+    if (kind === 'week') {
+      setFrom(weekStartInput())
+      setTo(today)
+      return
+    }
+    setFrom(monthStartInput())
+    setTo(today)
+  }
+
   return (
     <div className="section-gap">
       <PageHeader
         title={`Hi, ${user?.name?.split(' ')[0] || 'team'}`}
-        subtitle={`Today · ${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}`}
+        subtitle={isToday ? `Home · ${rangeLabel}` : `Home · selected dates · ${rangeLabel}`}
         action={
-          <button className="btn btn--primary" onClick={() => navigate('/app/billing/new')}>
-            <ShoppingBag size={18} /> New sale
-          </button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
+            <div className="field" style={{ margin: 0 }}>
+              <label>From</label>
+              <input
+                type="date"
+                value={from}
+                max={to}
+                onChange={(e) => setFrom(e.target.value || today)}
+              />
+            </div>
+            <div className="field" style={{ margin: 0 }}>
+              <label>To</label>
+              <input
+                type="date"
+                value={to}
+                min={from}
+                max={today}
+                onChange={(e) => setTo(e.target.value || today)}
+              />
+            </div>
+            <button className="btn btn--primary" onClick={() => navigate('/app/billing/new')}>
+              <ShoppingBag size={18} /> New sale
+            </button>
+          </div>
         }
       />
 
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {(
+          [
+            ['today', 'Today'],
+            ['week', 'This week'],
+            ['month', 'This month'],
+          ] as const
+        ).map(([id, label]) => {
+          const active =
+            id === 'today'
+              ? isToday
+              : id === 'week'
+                ? from === weekStartInput() && to === today
+                : from === monthStartInput() && to === today
+          return (
+            <button
+              key={id}
+              type="button"
+              className={`chip ${active ? 'chip--live' : ''}`}
+              style={{ cursor: 'pointer' }}
+              onClick={() => setPreset(id)}
+            >
+              {label}
+            </button>
+          )
+        })}
+      </div>
+
       <div className="mini-stat-grid">
         <MiniStat
-          label="Today sales"
+          label={isToday ? 'Today sales' : 'Sales'}
           value={formatINR(d?.sales.grandTotal ?? 0)}
-          hint={`${d?.sales.count ?? 0} bills`}
+          hint={`${d?.sales.count ?? 0} bills · ${rangeLabel}`}
           tone="ok"
           onClick={() => navigate('/app/billing/history')}
         />
         <MiniStat
-          label="Today cash in"
+          label={isToday ? 'Today cash in' : 'Cash in'}
           value={formatINR(d?.cashbook.totalIn ?? 0)}
           hint={`Paid out ${formatINR(d?.cashbook.totalOut ?? 0)}`}
           tone="info"
           onClick={() => navigate('/app/reports')}
         />
         <MiniStat
-          label="Service in shop"
-          value={String(d?.service.open ?? '—')}
-          hint={`${d?.service.booked ?? 0} booked today`}
+          label="Service booked"
+          value={String(d?.service.booked ?? '—')}
+          hint={`${d?.service.open ?? 0} still open in shop`}
           tone="info"
           onClick={() => navigate('/app/service/tickets')}
         />
@@ -89,7 +169,7 @@ export function DashboardPage() {
           label="Phones in stock"
           value={String(d?.stock.phoneUnits ?? '—')}
           hint={d?.stock.lowStock ? `${d.stock.lowStock} SKUs low` : undefined}
-          onClick={() => navigate('/app/stock/phones')}
+          onClick={() => navigate('/app/stock')}
         />
       </div>
 

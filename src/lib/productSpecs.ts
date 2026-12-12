@@ -107,26 +107,88 @@ export function specSummary(p: {
   return bits.filter(Boolean).join(' · ')
 }
 
+function isFocusableField(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) {
+  if (el.disabled) return false
+  if (el instanceof HTMLInputElement) {
+    const t = el.type
+    if (t === 'hidden' || t === 'button' || t === 'submit' || t === 'checkbox' || t === 'radio' || t === 'file') {
+      return false
+    }
+    if (el.readOnly && el.tabIndex < 0) return false
+  }
+  return el.offsetParent !== null || el.getClientRects().length > 0
+}
+
+/** Focus the next text-like field after `from` (Enter ≈ Tab). */
+export function focusNextField(from: HTMLElement) {
+  const root =
+    from.closest('.purchase-desk, .modal-panel, .section-gap, form, .purchase-fields') ||
+    document.body
+  const fields = Array.from(
+    root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+      'input, textarea, select',
+    ),
+  ).filter(isFocusableField)
+  const idx = fields.indexOf(from as HTMLInputElement)
+  if (idx < 0) return false
+  const next = fields[idx + 1]
+  if (!next) return false
+  next.focus()
+  if (next instanceof HTMLInputElement || next instanceof HTMLTextAreaElement) {
+    try {
+      next.select()
+    } catch {
+      /* ignore */
+    }
+  }
+  return true
+}
+
 /** Enter moves focus to the next field in a form (like Tab). */
-export function enterMovesNext(e: { key: string; target: EventTarget; currentTarget: EventTarget; preventDefault: () => void }) {
+export function enterMovesNext(e: {
+  key: string
+  target: EventTarget
+  currentTarget: EventTarget
+  preventDefault: () => void
+  stopPropagation?: () => void
+}) {
   if (e.key !== 'Enter') return
   const target = e.target as HTMLElement
-  if (target.tagName !== 'INPUT') return
+  if (target.tagName === 'TEXTAREA') return
+  if (target.tagName !== 'INPUT' && target.tagName !== 'SELECT') return
   if ((target as HTMLInputElement).type === 'submit') return
-  e.preventDefault()
-  const root = e.currentTarget as HTMLElement
-  const inputs = Array.from(
-    root.querySelectorAll<HTMLInputElement>(
-      'input:not([disabled]):not([type="hidden"]):not([type="button"]):not([type="submit"])',
-    ),
-  ).filter((el) => el.offsetParent !== null || el.getClientRects().length > 0)
-  const idx = inputs.indexOf(target as HTMLInputElement)
-  if (idx < 0) return
-  const next = inputs[idx + 1]
-  if (next) {
-    next.focus()
-    next.select?.()
+  // Let open combobox handle Enter for picking an option
+  if (
+    target.closest('.search-select') &&
+    document.querySelector('.search-select__dropdown, .customer-phone-field__dropdown')
+  ) {
+    return
   }
+  e.preventDefault()
+  focusNextField(target)
+}
+
+/** App-wide: Enter in any input advances like Tab (except textarea / open dropdowns). */
+export function installEnterAdvancesFields() {
+  function onKeyDown(e: KeyboardEvent) {
+    if (e.key !== 'Enter' || e.defaultPrevented) return
+    const target = e.target as HTMLElement | null
+    if (!target) return
+    if (target.tagName === 'TEXTAREA') return
+    if (target.tagName !== 'INPUT' && target.tagName !== 'SELECT') return
+    if ((target as HTMLInputElement).type === 'submit') return
+    if (target.closest('button, [role="button"]')) return
+    if (
+      target.closest('.search-select') &&
+      document.querySelector('.search-select__dropdown, .customer-phone-field__dropdown')
+    ) {
+      return
+    }
+    e.preventDefault()
+    focusNextField(target)
+  }
+  document.addEventListener('keydown', onKeyDown, true)
+  return () => document.removeEventListener('keydown', onKeyDown, true)
 }
 
 export function isPhoneCategory(c: ProductCategory) {

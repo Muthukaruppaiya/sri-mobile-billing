@@ -49,8 +49,8 @@ export default function App() {
                 <Route path="customers" element={<CustomersPage />} />
                 <Route path="reports" element={<ReportsPage />} />
 
-                <Route path="stock" element={<Navigate to="/app/stock/products" replace />} />
-                <Route path="stock/:tab" element={<StockPage />} />
+                <Route path="stock" element={<StockPage />} />
+                <Route path="stock/:tab" element={<Navigate to="/app/stock" replace />} />
 
                 <Route path="employees" element={<EmployeesPage />} />
                 <Route path="settings" element={<SettingsPage />} />
