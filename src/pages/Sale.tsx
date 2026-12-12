@@ -168,6 +168,31 @@ export function SalePage() {
   const selectedProduct =
     selected?.product || catalogPhones.find((p) => p.id === productId) || null
 
+  function pickStock(id: string) {
+    if (id.startsWith('unit:')) {
+      const unitId = id.slice(5)
+      setPhoneUnitId(unitId)
+      setProductId('')
+      const p = phones.find((x) => x.id === unitId)
+      if (p) {
+        const suggested = Number(p.suggestedSellPrice || p.product.sellPrice || 0)
+        setUnitPrice(Math.round(suggested || 0))
+        setTaxPercent(Number(p.product.taxPercent ?? (kind === 'USED_PHONE' ? 0 : 18)))
+      }
+      return
+    }
+    if (id.startsWith('product:')) {
+      const pid = id.slice(8)
+      setProductId(pid)
+      setPhoneUnitId('')
+      const p = catalogPhones.find((x) => x.id === pid)
+      if (p) {
+        setUnitPrice(Math.round(Number(p.sellPrice || 0)))
+        setTaxPercent(Number(p.taxPercent ?? (kind === 'USED_PHONE' ? 0 : 18)))
+      }
+    }
+  }
+
   const lineTotal = Math.round(Math.max(unitPrice - discount, 0))
   const gst = splitInclusive(lineTotal, taxPercent)
   const exchangeDownpay = useExchange ? Math.round(Math.max(Number(exchange.agreedValue) || 0, 0)) : 0
@@ -464,7 +489,7 @@ export function SalePage() {
 
           <div className="purchase-fields" style={{ marginBottom: 14 }}>
             <label className="span-2">
-              From stock * (same as Stock page)
+              Search stock
               <SearchableSelect
                 options={stockOptions}
                 value={stockSelectValue}
@@ -478,44 +503,96 @@ export function SalePage() {
                         ? `No ${kind === 'NEW_MOBILE' ? 'new' : 'used'} phones in stock`
                         : 'No phones match'
                 }
-                onChange={(id) => {
-                  if (id.startsWith('unit:')) {
-                    const unitId = id.slice(5)
-                    setPhoneUnitId(unitId)
-                    setProductId('')
-                    const p = phones.find((x) => x.id === unitId)
-                    if (p) {
-                      const suggested = Number(p.suggestedSellPrice || p.product.sellPrice || 0)
-                      setUnitPrice(Math.round(suggested || 0))
-                      setTaxPercent(Number(p.product.taxPercent ?? (kind === 'USED_PHONE' ? 0 : 18)))
-                    }
-                    return
-                  }
-                  if (id.startsWith('product:')) {
-                    const pid = id.slice(8)
-                    setProductId(pid)
-                    setPhoneUnitId('')
-                    const p = catalogPhones.find((x) => x.id === pid)
-                    if (p) {
-                      setUnitPrice(Math.round(Number(p.sellPrice || 0)))
-                      setTaxPercent(Number(p.taxPercent ?? (kind === 'USED_PHONE' ? 0 : 18)))
-                    }
-                  }
-                }}
+                onChange={(id) => pickStock(id)}
               />
-              {!stockQ.isLoading && !stockQ.isError ? (
-                <p className="muted" style={{ margin: '8px 0 0', fontSize: 'var(--fs-xs)' }}>
-                  {stockOptions.length
-                    ? `${stockOptions.length} from Stock · ${kind === 'NEW_MOBILE' ? 'New mobile' : 'Used phone'}`
-                    : (
-                      <>
-                        No {kind === 'NEW_MOBILE' ? 'new' : 'used'} phones in stock. Add under{' '}
-                        <Link to="/app/stock">Stock</Link>.
-                      </>
-                    )}
-                </p>
-              ) : null}
             </label>
+
+            <div className="span-2 table-wrap" style={{ marginTop: 4 }}>
+              <table className="data">
+                <thead>
+                  <tr>
+                    <th>IMEI</th>
+                    <th>Phone</th>
+                    <th>Sell ₹</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {phones.map((p) => {
+                    const sell = Number(p.suggestedSellPrice || p.product.sellPrice || 0)
+                    const active = phoneUnitId === p.id
+                    return (
+                      <tr
+                        key={p.id}
+                        className="click-row"
+                        style={{ background: active ? 'rgba(37,99,235,0.08)' : undefined }}
+                        onClick={() => pickStock(`unit:${p.id}`)}
+                      >
+                        <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>{p.imei}</td>
+                        <td>
+                          {p.product.brand} {p.product.name}
+                          <div className="muted" style={{ fontSize: 'var(--fs-xs)' }}>
+                            {specSummary(p.product) || p.product.model || ''}
+                          </div>
+                        </td>
+                        <td>{formatINR(sell)}</td>
+                        <td>
+                          <button
+                            type="button"
+                            className={`btn btn--sm ${active ? 'btn--primary' : 'btn--ghost'}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              pickStock(`unit:${p.id}`)
+                            }}
+                          >
+                            {active ? 'Selected' : 'Select'}
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                  {catalogPhones.map((p) => {
+                    const active = productId === p.id
+                    return (
+                      <tr
+                        key={p.id}
+                        className="click-row"
+                        style={{ background: active ? 'rgba(37,99,235,0.08)' : undefined }}
+                        onClick={() => pickStock(`product:${p.id}`)}
+                      >
+                        <td className="muted">—</td>
+                        <td>
+                          {p.brand} {p.name}
+                          <div className="muted" style={{ fontSize: 'var(--fs-xs)' }}>
+                            Qty {p.stockQty} · no IMEI
+                          </div>
+                        </td>
+                        <td>{formatINR(p.sellPrice || 0)}</td>
+                        <td>
+                          <button
+                            type="button"
+                            className={`btn btn--sm ${active ? 'btn--primary' : 'btn--ghost'}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              pickStock(`product:${p.id}`)
+                            }}
+                          >
+                            {active ? 'Selected' : 'Select'}
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+              {!stockQ.isLoading && stockOptions.length === 0 ? (
+                <div className="empty-state">
+                  No {kind === 'NEW_MOBILE' ? 'new' : 'used'} phones with stock.
+                  Only rows with <strong>IMEI + IN_STOCK</strong> (or qty &gt; 0) can be sold.
+                  Add under <Link to="/app/stock">Stock</Link> or <Link to="/app/purchase">Purchase</Link>.
+                </div>
+              ) : null}
+            </div>
             <label>
               {kind === 'USED_PHONE' ? 'Sale ₹ (suggested)' : 'Sell ₹ (incl. tax)'}
               <input

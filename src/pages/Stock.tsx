@@ -133,10 +133,11 @@ export function StockPage() {
         })
         continue
       }
-      // Phone SKUs with no IMEI unit yet — still show so Sale/Stock stay in sync
+      // Phone models with qty but no IMEI unit row yet (sellable / needs IMEI intake)
       if (
         (product.category === 'NEW_PHONE' || product.category === 'USED_PHONE') &&
-        !phoneProductIds.has(product.id)
+        !phoneProductIds.has(product.id) &&
+        product.stockQty > 0
       ) {
         list.push({
           kind: 'product',
