@@ -65,6 +65,8 @@ productsRouter.post('/', async (req: Request, res) => {
       purchasePrice: z.number().nonnegative().optional(),
       sellPrice: z.number().nonnegative().optional(),
       reorderLevel: z.number().int().nonnegative().default(2),
+      /** Opening qty for spares / accessories (phones use IMEI → qty 1). */
+      stockQty: z.number().int().nonnegative().optional(),
       location: z.string().optional(),
       imei: z.string().optional(),
       ...specFields,
@@ -80,7 +82,11 @@ productsRouter.post('/', async (req: Request, res) => {
   const isPhone = data.category === 'NEW_PHONE' || data.category === 'USED_PHONE'
   const imei = data.imei?.trim() || ''
 
-  if (isPhone && imei && imei.length < 5) {
+  if (isPhone && !imei) {
+    res.status(400).json({ error: 'IMEI is required for new / used phone stock' })
+    return
+  }
+  if (isPhone && imei.length < 5) {
     res.status(400).json({ error: 'IMEI looks too short' })
     return
   }
@@ -105,6 +111,7 @@ productsRouter.post('/', async (req: Request, res) => {
 
       const purchasePrice = round2(data.purchasePrice ?? data.mrp ?? 0)
       const sellPrice = round2(data.sellPrice ?? 0)
+      const openingQty = isPhone ? 1 : Math.max(0, Math.round(data.stockQty ?? 0))
 
       const product = await tx.product.create({
         data: {
@@ -127,11 +134,11 @@ productsRouter.post('/', async (req: Request, res) => {
           spareType: data.spareType,
           spareGrade: data.spareGrade,
           specNote: data.specNote,
-          stockQty: isPhone && imei ? 1 : 0,
+          stockQty: openingQty,
         },
       })
 
-      if (isPhone && imei) {
+      if (isPhone) {
         const unit = await intakePhoneUnit(tx, {
           imei,
           productId: product.id,
@@ -143,7 +150,7 @@ productsRouter.post('/', async (req: Request, res) => {
           data: {
             phoneUnitId: unit.id,
             type: PhoneEventType.PURCHASED,
-            note: 'Added from stock products',
+            note: 'Added from stock',
             createdBy: req.user?.id,
           },
         })
@@ -157,7 +164,7 @@ productsRouter.post('/', async (req: Request, res) => {
   }
 })
 
-productsRouter.patch('/:id', async (req, res) => {
+productsRouter.patch('/:id', async (req: Request, res) => {
   const body = z
     .object({
       name: z.string().min(1).optional(),
@@ -168,8 +175,14 @@ productsRouter.patch('/:id', async (req, res) => {
       purchasePrice: z.number().nonnegative().nullable().optional(),
       sellPrice: z.number().nonnegative().nullable().optional(),
       reorderLevel: z.number().int().nonnegative().optional(),
+      /** Absolute qty for spares & accessories (set). Prefer addQty to top up. */
+      stockQty: z.number().int().nonnegative().optional(),
+      /** Add this many units onto existing spare / accessory stock. */
+      addQty: z.number().int().positive().optional(),
       location: z.string().optional(),
       active: z.boolean().optional(),
+      /** Add an IMEI unit onto an existing phone product (increments qty by 1). */
+      imei: z.string().optional(),
       ram: z.string().nullable().optional(),
       rom: z.string().nullable().optional(),
       color: z.string().nullable().optional(),
@@ -186,13 +199,64 @@ productsRouter.patch('/:id', async (req, res) => {
     return
   }
 
+  const { imei: rawImei, stockQty: nextQty, addQty, ...fields } = body.data
+  const imei = rawImei?.trim() || ''
+
+  const id = String(req.params.id || '')
+
   try {
-    const updated = await prisma.product.update({
-      where: { id: req.params.id },
-      data: body.data,
+    const updated = await prisma.$transaction(async (tx) => {
+      const existing = await tx.product.findUnique({ where: { id } })
+      if (!existing) throw new Error('NOT_FOUND')
+
+      const isPhone = existing.category === 'NEW_PHONE' || existing.category === 'USED_PHONE'
+      if (imei) {
+        if (!isPhone) throw new Error('IMEI only applies to new / used phones')
+        if (imei.length < 5) throw new Error('IMEI looks too short')
+        const purchasePrice = round2(Number(fields.purchasePrice ?? existing.purchasePrice ?? 0))
+        const sellPrice = round2(Number(fields.sellPrice ?? existing.sellPrice ?? 0))
+        const unit = await intakePhoneUnit(tx, {
+          imei,
+          productId: existing.id,
+          cost: purchasePrice,
+          suggestedSellPrice: sellPrice || null,
+          color: (fields.color ?? existing.color) || undefined,
+        })
+        await tx.phoneEvent.create({
+          data: {
+            phoneUnitId: unit.id,
+            type: PhoneEventType.PURCHASED,
+            note: 'IMEI added on stock edit',
+            createdBy: req.user?.id,
+          },
+        })
+        await tx.product.update({
+          where: { id: existing.id },
+          data: { stockQty: { increment: 1 }, active: true },
+        })
+      }
+
+      const data: Record<string, unknown> = { ...fields }
+      if (!isPhone && addQty) {
+        data.stockQty = { increment: addQty }
+        data.active = true
+      } else if (!isPhone && nextQty !== undefined) {
+        data.stockQty = nextQty
+      }
+      if (isPhone) delete data.stockQty
+
+      return tx.product.update({
+        where: { id: existing.id },
+        data,
+      })
     })
     res.json(updated)
-  } catch {
-    res.status(404).json({ error: 'Product not found' })
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : 'Update failed'
+    if (msg === 'NOT_FOUND') {
+      res.status(404).json({ error: 'Product not found' })
+      return
+    }
+    res.status(409).json({ error: msg })
   }
 })

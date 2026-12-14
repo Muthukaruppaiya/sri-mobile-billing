@@ -46,6 +46,8 @@ const emptyProduct = {
   sellPrice: 0,
   taxPercent: 18,
   reorderLevel: 2,
+  stockQty: 1,
+  addQty: 0,
   imei: '',
   ...emptySpecs(),
 }
@@ -123,7 +125,7 @@ export function StockPage() {
       })
     }
     for (const product of products) {
-      // Spares / accessories always listed by SKU qty
+      // Spares / accessories — always listed (qty can be topped up)
       if (product.category === 'SPARE' || product.category === 'ACCESSORY') {
         list.push({
           kind: 'product',
@@ -133,11 +135,10 @@ export function StockPage() {
         })
         continue
       }
-      // Phone models with qty but no IMEI unit row yet (sellable / needs IMEI intake)
+      // Phone models with no in-stock IMEI row — show so staff can Edit → add IMEI (qty +1)
       if (
         (product.category === 'NEW_PHONE' || product.category === 'USED_PHONE') &&
-        !phoneProductIds.has(product.id) &&
-        product.stockQty > 0
+        !phoneProductIds.has(product.id)
       ) {
         list.push({
           kind: 'product',
@@ -181,6 +182,8 @@ export function StockPage() {
       const specs = specPayload(draft)
       const purchasePrice = Number(draft.purchasePrice) || 0
       const sellPrice = Number(draft.sellPrice) || 0
+      const stockQty = Math.max(0, Math.round(Number(draft.stockQty) || 0))
+      const addQty = Math.max(0, Math.round(Number(draft.addQty) || 0))
       const body = {
         sku,
         brand,
@@ -191,6 +194,7 @@ export function StockPage() {
         sellPrice,
         taxPercent: Number(draft.taxPercent) || 0,
         reorderLevel: Math.max(0, Math.round(Number(draft.reorderLevel) || 0)),
+        stockQty: isPhoneCategory(draft.category) ? undefined : stockQty,
         imei: isPhoneCategory(draft.category) ? draft.imei.trim() || undefined : undefined,
         ...specs,
       }
@@ -205,6 +209,12 @@ export function StockPage() {
             sellPrice: body.sellPrice,
             taxPercent: body.taxPercent,
             reorderLevel: body.reorderLevel,
+            // Spares/accessories: addQty increments on-hand (does not replace)
+            ...(isPhoneCategory(draft.category)
+              ? { imei: draft.imei.trim() || undefined }
+              : addQty > 0
+                ? { addQty }
+                : { stockQty }),
             ram: specs.ram || null,
             rom: specs.rom || null,
             color: specs.color || null,
@@ -240,6 +250,8 @@ export function StockPage() {
       category: cat,
       taxPercent: cat === 'USED_PHONE' ? 0 : 18,
       imei: '',
+      stockQty: 1,
+      addQty: 0,
       purchasePrice: 0,
     })
     setFormError('')
@@ -258,6 +270,8 @@ export function StockPage() {
       sellPrice: Number(p.sellPrice || 0),
       taxPercent: Number(p.taxPercent ?? 18),
       reorderLevel: p.reorderLevel,
+      stockQty: p.stockQty,
+      addQty: 0,
       imei: '',
       ...specsFromProduct(p),
     })
@@ -275,8 +289,20 @@ export function StockPage() {
       setFormError('Enter product name or model')
       return
     }
-    if (!editId && isPhoneCategory(draft.category) && !draft.imei.trim()) {
-      setFormError('Enter IMEI for new / used phone')
+    if (isPhoneCategory(draft.category) && !editId && !draft.imei.trim()) {
+      setFormError('Enter IMEI — each phone unit adds +1 stock quantity')
+      return
+    }
+    if (isPhoneCategory(draft.category) && editId && draft.stockQty <= 0 && !draft.imei.trim()) {
+      setFormError('Qty is 0 — enter an IMEI to add 1 unit into stock')
+      return
+    }
+    if (!isPhoneCategory(draft.category) && !editId && Math.round(Number(draft.stockQty) || 0) <= 0) {
+      setFormError('Enter opening quantity (at least 1)')
+      return
+    }
+    if (!isPhoneCategory(draft.category) && Math.round(Number(draft.stockQty) || 0) < 0) {
+      setFormError('Stock quantity cannot be negative')
       return
     }
     saveProductMut.mutate()
@@ -464,7 +490,11 @@ export function StockPage() {
       <Modal
         open={addOpen}
         title={editId ? 'Edit stock' : 'Add stock'}
-        subtitle="Mobiles need IMEI. Spares use type + grade (D / D+)."
+        subtitle={
+          isPhoneCategory(draft.category)
+            ? 'Phone stock needs an IMEI — each IMEI adds +1 to quantity.'
+            : 'Spares / accessories (battery, display, glass…) — enter stock quantity (e.g. 5 or 6).'
+        }
         onClose={() => setAddOpen(false)}
         wide
         footer={
@@ -478,7 +508,11 @@ export function StockPage() {
               disabled={saveProductMut.isPending}
               onClick={saveProduct}
             >
-              {saveProductMut.isPending ? 'Saving…' : 'Save'}
+              {saveProductMut.isPending
+                ? 'Saving…'
+                : editId && isPhoneCategory(draft.category) && draft.imei.trim()
+                  ? 'Add unit (+1 qty)'
+                  : 'Save'}
             </button>
           </>
         }
@@ -541,17 +575,42 @@ export function StockPage() {
               placeholder="Defaults to model"
             />
           </label>
-          {isPhoneCategory(draft.category) && !editId ? (
+          {isPhoneCategory(draft.category) ? (
             <label>
-              IMEI *
+              {editId ? 'Add IMEI (optional)' : 'IMEI *'}
               <input
                 value={draft.imei}
                 onChange={(e) => setDraft({ ...draft, imei: e.target.value })}
-                placeholder="IMEI / serial"
+                placeholder={editId ? 'Scan / type IMEI to add 1 unit' : 'IMEI / serial'}
                 inputMode="numeric"
               />
             </label>
-          ) : null}
+          ) : (
+            <>
+              <label>
+                Stock quantity *
+                <input
+                  type="number"
+                  min={0}
+                  value={draft.stockQty || ''}
+                  onChange={(e) => setDraft({ ...draft, stockQty: Number(e.target.value) || 0 })}
+                  placeholder="e.g. 5 or 6 for batteries"
+                />
+              </label>
+              {editId ? (
+                <label>
+                  Or add more
+                  <input
+                    type="number"
+                    min={0}
+                    value={draft.addQty || ''}
+                    onChange={(e) => setDraft({ ...draft, addQty: Number(e.target.value) || 0 })}
+                    placeholder="Extra qty to add on top"
+                  />
+                </label>
+              ) : null}
+            </>
+          )}
           <label>
             Purchase price ₹
             <input
