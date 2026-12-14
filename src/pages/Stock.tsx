@@ -6,7 +6,9 @@ import type { PhoneUnit, Product } from '../lib/types'
 import { formatINR } from '../lib/types'
 import { matchesQuery, phoneSearchBlob, productSearchBlob } from '../lib/search'
 import { MiniStat, Modal, PageHeader, Panel } from '../components/ui'
+import { TablePagination } from '../components/TablePagination'
 import { SearchField } from '../components/SearchableSelect'
+import { usePagination } from '../lib/pagination'
 import { ProductSpecFields } from '../components/ProductSpecFields'
 import { BrandModelFields } from '../components/BrandModelFields'
 import {
@@ -103,6 +105,7 @@ export function StockPage() {
         unitsInStock: number
         phoneUnits: number
         stockSellValue: number
+        stockBuyValue: number
         phoneCostValue: number
       }>('/reports/stock-value'),
   })
@@ -172,6 +175,8 @@ export function StockPage() {
       return matchesQuery(q, ...productSearchBlob(row.product))
     })
   }, [rows, q, filter])
+
+  const pager = usePagination(filtered, { resetKey: `${filter}|${q}` })
 
   const saveProductMut = useMutation({
     mutationFn: () => {
@@ -332,6 +337,12 @@ export function StockPage() {
       <div className="mini-stat-grid">
         <MiniStat label="Items" value={String(rows.length)} tone="ok" />
         <MiniStat label="Phone units" value={String(valueQ.data?.phoneUnits ?? phones.length)} tone="info" />
+        <MiniStat
+          label="Stock value"
+          value={formatINR(valueQ.data?.stockBuyValue ?? 0)}
+          hint="At buy / cost"
+          tone="info"
+        />
         <MiniStat label="Sell value" value={formatINR(valueQ.data?.stockSellValue ?? 0)} />
         <MiniStat label="Low stock" value={String(low.length)} tone="warn" />
       </div>
@@ -379,7 +390,7 @@ export function StockPage() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((row) => {
+              {pager.slice.map((row) => {
                 if (row.kind === 'phone') {
                   const p = row.phone
                   const product = row.product
@@ -470,6 +481,14 @@ export function StockPage() {
               })}
             </tbody>
           </table>
+          <TablePagination
+            page={pager.page}
+            totalPages={pager.totalPages}
+            total={pager.total}
+            from={pager.from}
+            to={pager.to}
+            onPageChange={pager.setPage}
+          />
           {!filtered.length ? (
             <div className="empty-state">
               {q || filter !== 'ALL' ? (

@@ -13,7 +13,7 @@ stockRouter.get('/', async (_req, res) => {
       orderBy: { name: 'asc' },
     }),
     prisma.phoneUnit.findMany({
-      where: { status: PhoneStatus.IN_STOCK },
+      where: { status: PhoneStatus.IN_STOCK, product: { active: true } },
       include: { product: true },
       orderBy: { purchasedAt: 'desc' },
     }),

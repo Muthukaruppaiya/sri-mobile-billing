@@ -8,8 +8,10 @@ import { formatINR } from '../lib/types'
 import { formatDateTime, PAYMENT_MODE_LABEL } from '../lib/format'
 import { openDoc } from '../lib/print'
 import { MiniStat, Modal, PageHeader, Panel } from '../components/ui'
+import { TablePagination } from '../components/TablePagination'
 import { ComboSelect, PAYMENT_MODES, SearchField } from '../components/SearchableSelect'
 import { matchesQuery } from '../lib/search'
+import { usePagination } from '../lib/pagination'
 import { specSummary } from '../lib/productSpecs'
 
 type Filter = 'ALL' | 'NEW_MOBILE' | 'USED_PHONE' | 'FINANCE' | 'DUE'
@@ -92,6 +94,8 @@ export function SaleHistoryPage() {
       return fOk && qOk
     })
   }, [all, filter, q])
+
+  const pager = usePagination(list, { resetKey: `${filter}|${q}` })
 
   const selected = all.find((s) => s.id === selectedId) || null
 
@@ -213,7 +217,7 @@ export function SaleHistoryPage() {
                 </tr>
               </thead>
               <tbody>
-                {list.map((s) => {
+                {pager.slice.map((s) => {
                   const chip = statusChip(s)
                   const due = Number(s.creditAmount) || 0
                   return (
@@ -267,6 +271,14 @@ export function SaleHistoryPage() {
                 })}
               </tbody>
             </table>
+            <TablePagination
+              page={pager.page}
+              totalPages={pager.totalPages}
+              total={pager.total}
+              from={pager.from}
+              to={pager.to}
+              onPageChange={pager.setPage}
+            />
           </div>
         )}
       </Panel>

@@ -8,7 +8,9 @@ import { formatINR } from '../lib/types'
 import { formatDate, SERVICE_STATUS_LABEL, SERVICE_TYPE_LABEL, serviceStatusTone } from '../lib/format'
 import { matchesQuery } from '../lib/search'
 import { MiniStat, PageHeader, Panel, TitleCount } from '../components/ui'
+import { TablePagination } from '../components/TablePagination'
 import { SearchField } from '../components/SearchableSelect'
+import { usePagination } from '../lib/pagination'
 import { serviceDue } from '../components/ServiceActions'
 
 type Tab = 'open' | 'sub' | 'ready' | 'delivered' | 'due' | 'cancelled' | 'all'
@@ -84,6 +86,8 @@ export function ServiceTicketsPage() {
       ),
     [all, tab, q],
   )
+
+  const pager = usePagination(list, { resetKey: `${tab}|${q}` })
 
   const tabs: { id: Tab; label: string }[] = [
     { id: 'open', label: 'In shop' },
@@ -163,7 +167,7 @@ export function ServiceTicketsPage() {
               </tr>
             </thead>
             <tbody>
-              {list.map((job) => {
+              {pager.slice.map((job) => {
                 const due = serviceDue(job)
                 const late = isOverdue(job)
                 return (
@@ -216,6 +220,14 @@ export function ServiceTicketsPage() {
               })}
             </tbody>
           </table>
+          <TablePagination
+            page={pager.page}
+            totalPages={pager.totalPages}
+            total={pager.total}
+            from={pager.from}
+            to={pager.to}
+            onPageChange={pager.setPage}
+          />
           {jobsQ.isLoading ? <div className="empty-state">Loading…</div> : null}
           {!jobsQ.isLoading && !list.length ? (
             <div className="empty-state">{q ? 'No tickets match.' : 'No tickets in this view.'}</div>

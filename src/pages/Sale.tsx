@@ -101,13 +101,13 @@ export function SalePage() {
     refetchOnMount: 'always',
   })
 
-  /** Same stock as Stock page — IMEI units for this sale type */
+  /** IMEI units for this sale type */
   const phones = useMemo(() => {
     const list = stockQ.data?.phones || []
     return list.filter((p) => p.product?.category === stockCategory)
   }, [stockQ.data, stockCategory])
 
-  /** Phone SKUs in Stock without an IMEI row yet (still sellable via product) */
+  /** Phone models with qty but no IMEI unit — still searchable (table removed) */
   const catalogPhones = useMemo(() => {
     const unitProductIds = new Set(phones.map((p) => p.productId || p.product?.id))
     return (stockQ.data?.products || []).filter(
@@ -146,7 +146,6 @@ export function SalePage() {
           hint: [
             `Qty ${p.stockQty}`,
             sell ? `Sell ${formatINR(sell)}` : null,
-            'No IMEI yet',
             specs,
           ]
             .filter(Boolean)
@@ -190,7 +189,10 @@ export function SalePage() {
         setUnitPrice(Math.round(Number(p.sellPrice || 0)))
         setTaxPercent(Number(p.taxPercent ?? (kind === 'USED_PHONE' ? 0 : 18)))
       }
+      return
     }
+    setPhoneUnitId('')
+    setProductId('')
   }
 
   const lineTotal = Math.round(Math.max(unitPrice - discount, 0))
@@ -350,7 +352,7 @@ export function SalePage() {
       return
     }
     if (!phoneUnitId && !productId) {
-      setError('Select a phone from stock')
+      setError('Select a phone from stock search')
       return
     }
     if (useExchange && (!exchange.brand || !exchange.imei)) {
@@ -506,93 +508,12 @@ export function SalePage() {
                 onChange={(id) => pickStock(id)}
               />
             </label>
-
-            <div className="span-2 table-wrap" style={{ marginTop: 4 }}>
-              <table className="data">
-                <thead>
-                  <tr>
-                    <th>IMEI</th>
-                    <th>Phone</th>
-                    <th>Sell ₹</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {phones.map((p) => {
-                    const sell = Number(p.suggestedSellPrice || p.product.sellPrice || 0)
-                    const active = phoneUnitId === p.id
-                    return (
-                      <tr
-                        key={p.id}
-                        className="click-row"
-                        style={{ background: active ? 'rgba(37,99,235,0.08)' : undefined }}
-                        onClick={() => pickStock(`unit:${p.id}`)}
-                      >
-                        <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>{p.imei}</td>
-                        <td>
-                          {p.product.brand} {p.product.name}
-                          <div className="muted" style={{ fontSize: 'var(--fs-xs)' }}>
-                            {specSummary(p.product) || p.product.model || ''}
-                          </div>
-                        </td>
-                        <td>{formatINR(sell)}</td>
-                        <td>
-                          <button
-                            type="button"
-                            className={`btn btn--sm ${active ? 'btn--primary' : 'btn--ghost'}`}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              pickStock(`unit:${p.id}`)
-                            }}
-                          >
-                            {active ? 'Selected' : 'Select'}
-                          </button>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                  {catalogPhones.map((p) => {
-                    const active = productId === p.id
-                    return (
-                      <tr
-                        key={p.id}
-                        className="click-row"
-                        style={{ background: active ? 'rgba(37,99,235,0.08)' : undefined }}
-                        onClick={() => pickStock(`product:${p.id}`)}
-                      >
-                        <td className="muted">—</td>
-                        <td>
-                          {p.brand} {p.name}
-                          <div className="muted" style={{ fontSize: 'var(--fs-xs)' }}>
-                            Qty {p.stockQty} · no IMEI
-                          </div>
-                        </td>
-                        <td>{formatINR(p.sellPrice || 0)}</td>
-                        <td>
-                          <button
-                            type="button"
-                            className={`btn btn--sm ${active ? 'btn--primary' : 'btn--ghost'}`}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              pickStock(`product:${p.id}`)
-                            }}
-                          >
-                            {active ? 'Selected' : 'Select'}
-                          </button>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-              {!stockQ.isLoading && stockOptions.length === 0 ? (
-                <div className="empty-state">
-                  No {kind === 'NEW_MOBILE' ? 'new' : 'used'} phones with stock.
-                  Only rows with <strong>IMEI + IN_STOCK</strong> (or qty &gt; 0) can be sold.
-                  Add under <Link to="/app/stock">Stock</Link> or <Link to="/app/purchase">Purchase</Link>.
-                </div>
-              ) : null}
-            </div>
+            {!stockQ.isLoading && stockOptions.length === 0 ? (
+              <p className="muted span-2" style={{ margin: 0, fontSize: 'var(--fs-xs)' }}>
+                No sellable stock. Add under <Link to="/app/stock">Stock</Link> or{' '}
+                <Link to="/app/purchase">Purchase</Link>.
+              </p>
+            ) : null}
             <label>
               {kind === 'USED_PHONE' ? 'Sale ₹ (suggested)' : 'Sell ₹ (incl. tax)'}
               <input

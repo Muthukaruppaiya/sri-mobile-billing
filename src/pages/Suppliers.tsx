@@ -5,7 +5,9 @@ import type { Supplier } from '../lib/types'
 import { formatINR } from '../lib/types'
 import { matchesQuery } from '../lib/search'
 import { PageHeader, Panel, SuccessBanner, TitleCount } from '../components/ui'
+import { TablePagination } from '../components/TablePagination'
 import { SearchField } from '../components/SearchableSelect'
+import { usePagination } from '../lib/pagination'
 
 export function SuppliersPage() {
   const qc = useQueryClient()
@@ -42,6 +44,8 @@ export function SuppliersPage() {
       }),
     [listQ.data, q, creditFilter],
   )
+
+  const pager = usePagination(filtered, { resetKey: `${creditFilter}|${q}` })
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -127,7 +131,7 @@ export function SuppliersPage() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((s) => (
+                {pager.slice.map((s) => (
                   <tr key={s.id}>
                     <td style={{ fontWeight: 600 }}>{s.name}</td>
                     <td>{s.phone || '—'}</td>
@@ -136,6 +140,14 @@ export function SuppliersPage() {
                 ))}
               </tbody>
             </table>
+            <TablePagination
+              page={pager.page}
+              totalPages={pager.totalPages}
+              total={pager.total}
+              from={pager.from}
+              to={pager.to}
+              onPageChange={pager.setPage}
+            />
             {!filtered.length ? (
               <div className="empty-state">{q ? 'No suppliers match.' : 'No suppliers yet.'}</div>
             ) : null}

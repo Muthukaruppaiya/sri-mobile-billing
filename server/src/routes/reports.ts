@@ -14,6 +14,11 @@ reportsRouter.get('/stock-value', async (_req, res) => {
     return s + price * p.stockQty
   }, 0)
 
+  const stockBuyValue = products.reduce((s, p) => {
+    const cost = Number(p.purchasePrice || p.mrp || 0)
+    return s + cost * p.stockQty
+  }, 0)
+
   const phoneCostValue = phones.reduce((s, p) => s + Number(p.cost), 0)
 
   res.json({
@@ -21,6 +26,7 @@ reportsRouter.get('/stock-value', async (_req, res) => {
     unitsInStock: products.reduce((s, p) => s + p.stockQty, 0),
     phoneUnits: phones.length,
     stockSellValue: Math.round(productValue),
+    stockBuyValue: Math.round(stockBuyValue),
     phoneCostValue: Math.round(phoneCostValue),
   })
 })

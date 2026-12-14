@@ -7,8 +7,10 @@ import { api } from '../lib/api'
 import type { Purchase, PurchaseType } from '../lib/types'
 import { formatINR, partyName } from '../lib/types'
 import { MiniStat, Modal, PageHeader, Panel } from '../components/ui'
+import { TablePagination } from '../components/TablePagination'
 import { ComboSelect, PAYMENT_MODES, SearchField } from '../components/SearchableSelect'
 import { matchesQuery } from '../lib/search'
+import { usePagination } from '../lib/pagination'
 
 type Filter = 'ALL' | PurchaseType | 'PENDING'
 
@@ -99,6 +101,8 @@ export function HistoryPage() {
       return fOk && qOk
     })
   }, [purchasesQ.data, filter, q])
+
+  const pager = usePagination(list, { resetKey: `${filter}|${q}` })
 
   const selected =
     list.find((p) => p.id === selectedId) ||
@@ -214,7 +218,7 @@ export function HistoryPage() {
                 </tr>
               </thead>
               <tbody>
-                {list.map((p) => {
+                {pager.slice.map((p) => {
                   const due = Number(p.creditAmount) || 0
                   return (
                     <tr key={p.id}>
@@ -265,6 +269,14 @@ export function HistoryPage() {
                 })}
               </tbody>
             </table>
+            <TablePagination
+              page={pager.page}
+              totalPages={pager.totalPages}
+              total={pager.total}
+              from={pager.from}
+              to={pager.to}
+              onPageChange={pager.setPage}
+            />
           </div>
         )}
       </Panel>

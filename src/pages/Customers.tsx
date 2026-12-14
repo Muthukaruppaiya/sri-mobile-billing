@@ -8,8 +8,10 @@ import { formatINR } from '../lib/types'
 import { formatDate, SERVICE_STATUS_LABEL } from '../lib/format'
 import { openDoc } from '../lib/print'
 import { MiniStat, Modal, PageHeader, Panel, SuccessBanner, TitleCount } from '../components/ui'
+import { TablePagination } from '../components/TablePagination'
 import { SearchField } from '../components/SearchableSelect'
 import { matchesQuery } from '../lib/search'
+import { usePagination } from '../lib/pagination'
 
 const emptyForm = {
   name: '',
@@ -50,6 +52,9 @@ export function CustomersPage() {
       return true
     })
   }, [listQ.data, q, creditFilter])
+
+  const pager = usePagination(list, { resetKey: `${creditFilter}|${q}` })
+
   const receivable = useMemo(
     () => (listQ.data || []).reduce((s, c) => s + Math.max(Number(c.creditBalance) || 0, 0), 0),
     [listQ.data],
@@ -218,7 +223,7 @@ export function CustomersPage() {
               </tr>
             </thead>
             <tbody>
-              {list.map((c) => {
+              {pager.slice.map((c) => {
                 const due = Number(c.creditBalance) || 0
                 const owed = Number(c.payableBalance) || 0
                 return (
@@ -250,6 +255,14 @@ export function CustomersPage() {
               })}
             </tbody>
           </table>
+          <TablePagination
+            page={pager.page}
+            totalPages={pager.totalPages}
+            total={pager.total}
+            from={pager.from}
+            to={pager.to}
+            onPageChange={pager.setPage}
+          />
           {!list.length ? (
             <div className="empty-state">
               {q ? 'No customers match.' : 'No customers yet. Add one or book a sale/service.'}
@@ -435,6 +448,7 @@ function HistoryTable({
     onOpen: () => void
   }>
 }) {
+  const pager = usePagination(rows, { resetKey: `${title}|${rows.length}` })
   return (
     <div>
       <h3 className="section-title" style={{ fontSize: '0.9rem', marginBottom: 6 }}>
@@ -453,7 +467,7 @@ function HistoryTable({
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {pager.slice.map((r) => (
                 <tr key={r.id} className="click-row" onClick={r.onOpen}>
                   <td>{formatDate(r.date)}</td>
                   <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>{r.ref}</td>
@@ -466,6 +480,14 @@ function HistoryTable({
               ))}
             </tbody>
           </table>
+          <TablePagination
+            page={pager.page}
+            totalPages={pager.totalPages}
+            total={pager.total}
+            from={pager.from}
+            to={pager.to}
+            onPageChange={pager.setPage}
+          />
         </div>
       ) : (
         <p className="muted" style={{ margin: 0, fontSize: 'var(--fs-sm)' }}>

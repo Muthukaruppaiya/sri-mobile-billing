@@ -7,6 +7,8 @@ import { formatINR, partyName } from '../lib/types'
 import { dayRangeIso, localDateInput, monthStartInput, PAYMENT_MODE_LABEL } from '../lib/format'
 import { useAuth } from '../lib/auth'
 import { MiniStat, PageHeader, Panel } from '../components/ui'
+import { TablePagination } from '../components/TablePagination'
+import { usePagination } from '../lib/pagination'
 
 type Overview = {
   from: string
@@ -87,6 +89,10 @@ export function ReportsPage() {
 
   const data = reportQ.data
   const byTypeRows = useMemo(() => Object.entries(data?.purchases.byType || {}), [data])
+  const creditCustomers = data?.credit.customers || []
+  const creditBills = data?.credit.bills || []
+  const customersPager = usePagination(creditCustomers, { resetKey: `${from}|${to}|cust` })
+  const billsPager = usePagination(creditBills, { resetKey: `${from}|${to}|bills` })
 
   function setPreset(kind: 'today' | 'month' | 'last30') {
     const today = localDateInput()
@@ -339,7 +345,7 @@ export function ReportsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.credit.customers.map((c) => (
+                  {customersPager.slice.map((c) => (
                     <tr key={c.id}>
                       <td style={{ fontWeight: 600 }}>{c.name}</td>
                       <td>{c.phone || '—'}</td>
@@ -348,6 +354,14 @@ export function ReportsPage() {
                   ))}
                 </tbody>
               </table>
+              <TablePagination
+                page={customersPager.page}
+                totalPages={customersPager.totalPages}
+                total={customersPager.total}
+                from={customersPager.from}
+                to={customersPager.to}
+                onPageChange={customersPager.setPage}
+              />
             </div>
           )}
         </Panel>
@@ -374,7 +388,7 @@ export function ReportsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.credit.bills.map((p) => (
+                  {billsPager.slice.map((p) => (
                     <tr key={p.id} className="click-row" onClick={() => navigate('/app/history')}>
                       <td>
                         <div style={{ fontWeight: 600 }}>{partyName(p)}</div>
@@ -388,6 +402,14 @@ export function ReportsPage() {
                   ))}
                 </tbody>
               </table>
+              <TablePagination
+                page={billsPager.page}
+                totalPages={billsPager.totalPages}
+                total={billsPager.total}
+                from={billsPager.from}
+                to={billsPager.to}
+                onPageChange={billsPager.setPage}
+              />
             </div>
           )}
         </Panel>

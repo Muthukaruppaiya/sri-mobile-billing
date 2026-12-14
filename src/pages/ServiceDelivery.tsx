@@ -10,7 +10,9 @@ import { formatDate, SERVICE_TYPE_LABEL } from '../lib/format'
 import { matchesQuery } from '../lib/search'
 import { openDoc } from '../lib/print'
 import { SuccessBanner, TitleCount } from '../components/ui'
+import { TablePagination } from '../components/TablePagination'
 import { SearchField } from '../components/SearchableSelect'
+import { usePagination } from '../lib/pagination'
 import { ServiceActionModal, serviceDue } from '../components/ServiceActions'
 
 export function ServiceDeliveryPage() {
@@ -31,6 +33,8 @@ export function ServiceDeliveryPage() {
       ),
     [readyQ.data, q],
   )
+
+  const pager = usePagination(list, { resetKey: q })
 
   return (
     <div className="purchase-desk">
@@ -88,7 +92,7 @@ export function ServiceDeliveryPage() {
               </tr>
             </thead>
             <tbody>
-              {list.map((j) => {
+              {pager.slice.map((j) => {
                 const due = serviceDue(j)
                 return (
                   <tr key={j.id}>
@@ -136,6 +140,14 @@ export function ServiceDeliveryPage() {
               })}
             </tbody>
           </table>
+          <TablePagination
+            page={pager.page}
+            totalPages={pager.totalPages}
+            total={pager.total}
+            from={pager.from}
+            to={pager.to}
+            onPageChange={pager.setPage}
+          />
           {readyQ.isLoading ? <div className="empty-state">Loading…</div> : null}
           {!readyQ.isLoading && !list.length ? (
             <div className="empty-state">No tickets ready. Record the work on a ticket first.</div>

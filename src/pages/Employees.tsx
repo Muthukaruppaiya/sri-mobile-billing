@@ -7,7 +7,9 @@ import { useAuth } from '../lib/auth'
 import { matchesQuery } from '../lib/search'
 import { formatDateTime } from '../lib/format'
 import { MiniStat, Modal, PageHeader, Panel, Segmented, SuccessBanner, TitleCount } from '../components/ui'
+import { TablePagination } from '../components/TablePagination'
 import { SearchField } from '../components/SearchableSelect'
+import { usePagination } from '../lib/pagination'
 
 type Role = 'ADMIN' | 'EMPLOYEE'
 
@@ -131,6 +133,8 @@ export function EmployeesPage() {
       }),
     [all, q, filter],
   )
+
+  const pager = usePagination(list, { resetKey: `${filter}|${q}` })
 
   function refresh() {
     qc.invalidateQueries({ queryKey: ['employees'] })
@@ -381,7 +385,7 @@ export function EmployeesPage() {
                 </tr>
               </thead>
               <tbody>
-                {list.map((e) => {
+                {pager.slice.map((e) => {
                   const isSelf = e.id === user?.id
                   const bills = (e._count?.sales || 0) + (e._count?.purchases || 0) + (e._count?.serviceJobs || 0)
                   return (
@@ -462,6 +466,14 @@ export function EmployeesPage() {
                 })}
               </tbody>
             </table>
+            <TablePagination
+              page={pager.page}
+              totalPages={pager.totalPages}
+              total={pager.total}
+              from={pager.from}
+              to={pager.to}
+              onPageChange={pager.setPage}
+            />
             {listQ.isLoading ? <div className="empty-state">Loading…</div> : null}
             {!listQ.isLoading && !list.length ? (
               <div className="empty-state">{q ? 'No staff match.' : 'No employees in this view.'}</div>

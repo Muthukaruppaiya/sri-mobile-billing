@@ -513,6 +513,35 @@ table.data tr:last-child td {
   border-bottom: 0;
 }
 
+.table-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-top: 1px solid var(--line);
+  background: #fafbfc;
+  font-size: var(--fs-xs);
+}
+
+.table-pagination__meta {
+  color: var(--muted);
+}
+
+.table-pagination__controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.table-pagination__page {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  min-width: 4.5rem;
+  text-align: center;
+}
+
 .bottom-nav {
   position: fixed;
   left: 0;
